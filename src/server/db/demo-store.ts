@@ -81,6 +81,7 @@ export class DemoStore {
 let store: DemoStore | undefined;
 
 export function getDemoStore() {
-  store ??= new DemoStore(resolve(process.env.CIRCLEPOT_DEMO_DB || ".circlepot/demo.sqlite"));
+  // The demo database is runtime data and is never part of a deployment bundle.
+  store ??= new DemoStore(resolve(/* turbopackIgnore: true */ process.env.CIRCLEPOT_DEMO_DB || ".circlepot/demo.sqlite"));
   return store;
 }

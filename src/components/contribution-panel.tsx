@@ -1,0 +1,82 @@
+import { ArrowUpRight, Check, Coins, Wallet } from "lucide-react";
+import { formatUsdc } from "@/lib/stellar-amount";
+import type { contributionView } from "@/server/domain/contributions/ledger";
+import { PaymentInstructions, RefreshPaymentStatus } from "./payment-instructions";
+
+type Ledger = Awaited<ReturnType<typeof contributionView>>;
+const dateTime = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+const exceptionLabels = {
+  MATCHED: "Matched", DUPLICATE: "Additional payment", WRONG_ASSET: "Wrong asset or issuer",
+  WRONG_AMOUNT: "Wrong amount", MISSING_MEMO: "Missing text memo", UNKNOWN_MEMO: "Unknown memo",
+  OUT_OF_WINDOW: "Outside the contribution window", ROUND_CLOSED: "Round closed for contributions",
+};
+
+function transactionLink(hash: string) {
+  return `https://stellar.expert/explorer/testnet/tx/${hash}`;
+}
+
+function setupText(reason: string | null) {
+  switch (reason) {
+    case "ACCOUNT_MISSING": return "The assigned testnet account still needs XLM.";
+    case "LOW_XLM": return "The assigned account needs more test XLM for its reserve and fees.";
+    case "TRUSTLINE_NOT_READY": return "The assigned account needs an authorized USDC trustline with enough room for the pot.";
+    case "AWAITING_WALLET": return "Waiting for an operator to register the circle’s testnet wallet.";
+    case null: return "Wallet setup is queued.";
+    default: return "The latest testnet wallet check could not complete. CirclePot will retry.";
+  }
+}
+
+export function ContributionPanel({ ledger }: { ledger: Ledger }) {
+  const { round } = ledger;
+  if (!round) {
+    return (
+      <section className="card" aria-labelledby="wallet-title">
+        <div className="section-heading"><span className="tile-icon"><Wallet size={19} /></span><h2 id="wallet-title">Testnet wallet setup</h2></div>
+        <p className="workspace-description">{setupText(ledger.setupReason)} Contributions open after verification.</p>
+        <RefreshPaymentStatus />
+      </section>
+    );
+  }
+  const confirmed = round.contributions.filter((slot) => slot.confirmedHash).length;
+  const open = round.status === "OPEN" || round.status === "LATE";
+
+  return (
+    <section className="card" aria-labelledby="contributions-title">
+      <div className="section-heading">
+        <span className="tile-icon"><Coins size={19} /></span>
+        <div><h2 id="contributions-title">Round {round.number} contributions</h2><p>Stellar Testnet · {confirmed} of {round.memberCount} confirmed</p></div>
+      </div>
+      <div className="workspace-action">
+        <progress className="testnet-progress" aria-label="Confirmed contributions" value={confirmed} max={round.memberCount} />
+        <p className="workspace-description">Due {dateTime.format(new Date(round.dueAt))} UTC</p>
+        {round.status === "LATE" && <p className="section-note">The due date passed. Payments can still arrive during the grace period.</p>}
+        {round.status === "ON_HOLD" && <p className="section-note">The grace period ended. The round is on hold.</p>}
+        {round.status === "FUNDED" && <p className="section-note">All contributions are confirmed.</p>}
+        {ledger.setupReason && <p className="notice notice-error" role="status">
+          {ledger.setupReason === "LEDGER_HISTORY_GAP"
+            ? "Stellar history needs reconciliation before CirclePot can record more payments."
+            : "The latest Stellar check could not complete. CirclePot will retry."}
+        </p>}
+        {round.own?.hash ? (
+          <a className="button button-secondary" href={transactionLink(round.own.hash)} target="_blank" rel="noreferrer">
+            <Check size={16} /> View your confirmed payment <ArrowUpRight size={15} />
+          </a>
+        ) : open && round.own && !ledger.setupReason && <PaymentInstructions address={round.address} issuer={round.issuer} memo={round.own.memo} amount={formatUsdc(round.own.amount)} />}
+      </div>
+      {round.exceptions.length > 0 && (
+        <div className="workspace-action">
+          <h3>Payments to review</h3>
+          <ul className="event-list">
+            {round.exceptions.map((payment) => (
+              <li key={payment.id}>
+                <span><strong>{exceptionLabels[payment.outcome]}</strong><small>{formatUsdc(payment.amount)} {payment.assetCode ?? "XLM"} · {dateTime.format(new Date(payment.closedAt))} UTC</small></span>
+                <a className="button button-secondary" href={transactionLink(payment.hash)} target="_blank" rel="noreferrer">Transaction <ArrowUpRight size={14} /></a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="workspace-action"><RefreshPaymentStatus auto={open} /></div>
+    </section>
+  );
+}

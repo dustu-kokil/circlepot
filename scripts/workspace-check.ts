@@ -1,0 +1,75 @@
+import postgres from "postgres";
+
+type Check = { label: string; passed: boolean; detail: string };
+
+function safeCode(error: unknown) {
+  if (typeof error === "object" && error !== null && "code" in error &&
+      typeof error.code === "string" && /^[A-Z0-9_]{2,32}$/.test(error.code)) return error.code;
+  return "unavailable";
+}
+
+function projectRef(url: URL) {
+  const direct = /^(?:db\.)?([a-z0-9]{20})\.supabase\.co$/i.exec(url.hostname);
+  const pooled = url.hostname.endsWith(".pooler.supabase.com") ? /^postgres\.([a-z0-9]{20})$/i.exec(url.username) : null;
+  return (direct || pooled)?.[1]?.toLowerCase();
+}
+
+async function checkDatabase(label: string, connection: string | undefined, expectedProject: string | undefined, requireMigration: boolean): Promise<Check> {
+  if (!connection) return { label, passed: false, detail: "environment variable missing" };
+  let client: ReturnType<typeof postgres> | undefined;
+  try {
+    const url = new URL(connection);
+    const actualProject = projectRef(url);
+    if (expectedProject && actualProject && expectedProject !== actualProject) {
+      return { label, passed: false, detail: "connection belongs to a different Supabase project" };
+    }
+    client = postgres(connection, { max: 1, prepare: false, connect_timeout: 6 });
+    const [state] = await client<{ auth_schema: boolean; release_schema: boolean }[]>`
+      select to_regclass('auth.users') is not null as auth_schema,
+             to_regclass('circlepot.runtime_checks') is not null as release_schema
+    `;
+    if (!state.auth_schema) return { label, passed: false, detail: "Supabase auth schema unavailable" };
+    if (requireMigration && !state.release_schema) return { label, passed: false, detail: "CirclePot migrations still need applying" };
+    return { label, passed: true, detail: state.release_schema ? "connection and release schema reachable" : "connection and auth schema reachable" };
+  } catch (error) {
+    return { label, passed: false, detail: safeCode(error) };
+  } finally {
+    await client?.end({ timeout: 1 }).catch(() => {});
+  }
+}
+
+async function checkAuth(base: URL | undefined, key: string | undefined): Promise<Check> {
+  const label = "GitHub OAuth provider";
+  if (!base || !key) return { label, passed: false, detail: "Supabase URL or publishable key missing" };
+  try {
+    const response = await fetch(new URL("/auth/v1/settings", base), {
+      headers: { apikey: key }, redirect: "error", signal: AbortSignal.timeout(6_000),
+    });
+    if (!response.ok) return { label, passed: false, detail: `HTTP ${response.status}` };
+    const settings = await response.json() as { external?: { github?: boolean } };
+    return settings.external?.github === true
+      ? { label, passed: true, detail: "enabled in Supabase" }
+      : { label, passed: false, detail: "enable the provider in Supabase Auth" };
+  } catch (error) {
+    return { label, passed: false, detail: safeCode(error) };
+  }
+}
+
+const supabase = process.env.NEXT_PUBLIC_SUPABASE_URL;
+let base: URL | undefined;
+if (supabase) {
+  try {
+    const parsed = new URL(supabase);
+    if (parsed.protocol === "https:" && !parsed.username && !parsed.password && !parsed.search && !parsed.hash) base = parsed;
+  } catch {
+    // Invalid URLs are reported by the configuration check without printing the value.
+  }
+}
+const expectedProject = base ? projectRef(base) : undefined;
+const results = await Promise.all([
+  checkDatabase("Migration database", process.env.DATABASE_MIGRATION_URL, expectedProject, false),
+  checkDatabase("Runtime database", process.env.DATABASE_URL, expectedProject, process.argv.includes("--after-migrate")),
+  checkAuth(base, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY),
+]);
+for (const { label, passed, detail } of results) console.log(`${passed ? "PASS" : "BLOCKED"} ${label} · ${detail}`);
+if (results.some(({ passed }) => !passed)) process.exitCode = 1;

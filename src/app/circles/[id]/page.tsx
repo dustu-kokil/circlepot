@@ -1,0 +1,98 @@
+import { ArrowUpRight, Check, Calendar, ListChecks, Users } from "lucide-react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { CircleOrganizerActions } from "@/components/circle-forms";
+import { ContributionPanel } from "@/components/contribution-panel";
+import { PayoutRehearsal } from "@/components/payout-rehearsal";
+import { formatUsdc } from "@/lib/stellar-amount";
+import { requirePageUser } from "@/server/auth/session";
+import { circleService } from "@/server/db/circles";
+import { CircleFailure, circleIdSchema } from "@/server/domain/circles/rules";
+
+const eventLabels = {
+  CIRCLE_CREATED: "Circle created",
+  MEMBER_JOINED: "Member joined",
+  CIRCLE_STARTED: "Circle locked and wallet setup queued",
+  WALLET_READY: "Testnet wallet verified and first round opened",
+  PAYMENT_MATCHED: "Contribution confirmed on Stellar Testnet",
+  ROUND_LATE: "Contribution grace period started",
+  ROUND_HELD: "Round paused after its grace period",
+  ROUND_FUNDED: "Round fully funded",
+  PAYOUT_PROPOSED: "Payout rehearsal opened",
+  PAYOUT_VOTED: "Member vote recorded",
+  PAYOUT_APPROVED: "Payout rehearsal approved",
+  PAYOUT_DECLINED: "Payout rehearsal declined",
+  PAYOUT_BLOCKED: "Readiness checked and settlement held",
+};
+const statusLabels = {
+  FORMING: "Inviting members",
+  PROVISIONING: "Wallet setup queued",
+  ACTIVE: "Active",
+  COMPLETED: "Completed",
+  CANCELLED: "Cancelled",
+};
+const shortDate = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
+
+export default async function CirclePage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!circleIdSchema.safeParse(id).success) notFound();
+  const userId = await requirePageUser(`/circles/${id}`);
+  const circle = await circleService().detail(userId, id).catch((error: unknown) => {
+    if (error instanceof CircleFailure && error.code === "NOT_FOUND") notFound();
+    throw error;
+  });
+  const isFull = circle.members.length === circle.memberCount;
+
+  return (
+    <>
+      <div className="standalone-heading workspace-heading">
+        <div>
+          <span className="badge badge-status"><span className="status-dot" /> {statusLabels[circle.status]}</span>
+          <h1>{circle.name}</h1>
+          <p>{circle.isOrganizer ? "You organize this circle." : "You belong to this circle."}</p>
+        </div>
+        <Link className="button button-secondary" href={`/audit/testnet/${circle.auditSlug}`}>Public audit <ArrowUpRight size={16} /></Link>
+      </div>
+      <div className="column">
+        <section className="card" aria-labelledby="terms-title">
+          <div className="section-heading"><span className="tile-icon"><Calendar size={19} /></span><h2 id="terms-title">Circle terms</h2></div>
+          <dl className="workspace-terms">
+            <div><dt>Contribution</dt><dd>{formatUsdc(circle.contribution)} USDC</dd></div>
+            <div><dt>Frequency</dt><dd>{circle.period === "WEEKLY" ? "Weekly" : "Monthly"}</dd></div>
+            <div><dt>Approvals required</dt><dd>{circle.approvalThreshold} of {circle.memberCount}</dd></div>
+            <div><dt>Grace period</dt><dd>{circle.graceDays} days</dd></div>
+            <div><dt>Time zone</dt><dd>{circle.timeZone}</dd></div>
+          </dl>
+          {circle.status === "PROVISIONING" && <p className="section-note">Terms and destinations are locked. Contributions open after the testnet wallet is ready.</p>}
+          {circle.isOrganizer && circle.status === "FORMING" && <CircleOrganizerActions circleId={id} isFull={isFull} />}
+        </section>
+        {["PROVISIONING", "ACTIVE"].includes(circle.status) && <ContributionPanel ledger={circle.ledger} />}
+        {circle.ledger.round?.status === "FUNDED" && <PayoutRehearsal proposal={circle.payout} />}
+        <section className="card" aria-labelledby="circle-members-title">
+          <div className="section-heading"><span className="tile-icon"><Users size={19} /></span><div><h2 id="circle-members-title">Members</h2><p>{circle.members.length} of {circle.memberCount} joined · Listed in payout order</p></div></div>
+          <ol className="member-list">
+            {Array.from({ length: circle.memberCount }, (_, index) => {
+              const slot = index + 1;
+              const member = circle.members.find((entry) => entry.slot === slot);
+              const paid = circle.ledger.round?.contributions.find((entry) => entry.slot === slot)?.confirmedHash;
+              return (
+                <li key={slot}>
+                  <span className="avatar avatar-green" aria-hidden>{slot}</span>
+                  <div className="member-name"><strong>{member?.isOrganizer ? "Organizer" : `Member ${slot}`}{member?.isYou && " (you)"}</strong><span>Payout {slot}</span></div>
+                  {paid ? <span className="badge badge-paid"><Check size={13} /> Paid</span> : member ? <span className="badge badge-paid"><Check size={13} /> {member.destinationLocked ? "Destination locked" : "Destination confirmed"}</span> :
+                    <span className="badge badge-waiting">Open slot</span>}
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+        <section className="card" aria-labelledby="circle-activity-title">
+          <div className="section-heading"><span className="tile-icon"><ListChecks size={19} /></span><h2 id="circle-activity-title">Recent activity</h2></div>
+          <ul className="event-list">
+            {circle.events.map((event) => <li key={event.id}><span><strong>{eventLabels[event.type]}</strong><small>{shortDate.format(new Date(event.createdAt))}</small></span></li>)}
+          </ul>
+        </section>
+      </div>
+    </>
+  );
+}

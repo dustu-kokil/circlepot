@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { PGlite } from "@electric-sql/pglite";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { migrate } from "drizzle-orm/pglite/migrator";
+import { demoStorageMode } from "../src/server/db/demo-persistence.ts";
+import { PostgresDemoStore, pruneExpiredDemos } from "../src/server/db/postgres-demo-store.ts";
+import * as schema from "../src/server/db/schema.ts";
+import { recordRuntimeCheck, runObservedTick } from "../src/server/domain/release/observation.ts";
+import { observedState } from "../src/server/domain/release/status.ts";
+
+test("Vercel demo storage requires Postgres and the local default uses SQLite", () => {
+  const settings = ["VERCEL", "DATABASE_URL", "CIRCLEPOT_DEMO_STORAGE"];
+  const saved = settings.map((name) => process.env[name]);
+  try {
+    for (const name of settings) delete process.env[name];
+    assert.equal(demoStorageMode(), "sqlite");
+    process.env.VERCEL = "1";
+    assert.equal(demoStorageMode(), "unavailable");
+    process.env.DATABASE_URL = "postgres://test.invalid/sample";
+    assert.equal(demoStorageMode(), "postgres");
+  } finally {
+    settings.forEach((name, index) => {
+      if (saved[index] === undefined) delete process.env[name];
+      else process.env[name] = saved[index];
+    });
+  }
+});
+
+test("hosted demo persists across store instances, expires separately, and records real observations", async () => {
+  const engine = new PGlite();
+  try {
+    await engine.exec("CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);");
+    const db = drizzle(engine, { schema });
+    await migrate(db, { migrationsFolder: "./drizzle" });
+    const store = new PostgresDemoStore(db);
+    const now = new Date();
+    const created = await store.createSession(now.toISOString());
+    const independentStore = new PostgresDemoStore(db);
+    await assert.rejects(independentStore.apply(created.sessionId, { type: "advancePayout", member: "an", round: 1 }, now.toISOString()),
+      /approved payout/);
+    assert.equal(await independentStore.readSession(created.snapshot.auditId), null);
+    assert.equal(await independentStore.readAudit(created.sessionId), null);
+    await Promise.all([
+      store.apply(created.sessionId, { type: "contribute", member: "linh", round: 1 }, now.toISOString()),
+      independentStore.apply(created.sessionId, { type: "contribute", member: "minh", round: 1 }, now.toISOString()),
+    ]);
+    assert.equal((await independentStore.readAudit(created.snapshot.auditId))?.rounds[0].status, "voting");
+    const historic = new Date(now.getTime() - 8 * 24 * 60 * 60 * 1_000).toISOString();
+    const expired = await store.createSession(historic);
+    await store.createSession(historic);
+    assert.equal(await store.readAudit(expired.snapshot.auditId), null);
+    await pruneExpiredDemos(db);
+    assert.equal((await db.select().from(schema.hostedDemoSessions)).length, 1);
+
+    await runObservedTick(db, {
+      head: async () => ({ ledger: 1, oldestLedger: 1, hash: "f".repeat(64), closedAt: now }),
+      inspectWallet: async () => { throw new Error("No queued wallets in this fixture"); },
+      payments: async () => { throw new Error("No queued payments in this fixture"); },
+    }, "MANUAL_TICK");
+    const observations = await db.select().from(schema.runtimeChecks);
+    assert.deepEqual(observations.map(({ service }) => service).sort(), ["MANUAL_TICK", "STELLAR"]);
+    const first = observations.find(({ service }) => service === "STELLAR");
+    assert.ok(first);
+    assert.equal(observedState(first).state, "OBSERVED");
+    const later = new Date(first.checkedAt.getTime() + 5_000);
+    await recordRuntimeCheck(db, "STELLAR", "ERROR", later);
+    await recordRuntimeCheck(db, "STELLAR", "OK", first.checkedAt);
+    const [latest] = await db.select().from(schema.runtimeChecks).where(eq(schema.runtimeChecks.service, "STELLAR"));
+    assert.equal(observedState(latest, later).state, "UNAVAILABLE");
+    assert.equal(latest.lastSuccessAt?.toISOString(), first.checkedAt.toISOString());
+    assert.equal(observedState(latest, new Date(later.getTime() + 181_000)).state, "STALE");
+  } finally {
+    await engine.close();
+  }
+});

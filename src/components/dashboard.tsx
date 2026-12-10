@@ -111,7 +111,9 @@ export function Dashboard() {
         <nav className="navigation" aria-label="Main">
           <span className="nav-caption">Workspace</span>
           <Link className="nav-item nav-current" href="/" aria-current="page"><LayoutGrid size={18} /> Circle overview</Link>
+          <Link className="nav-item" href="/circles"><Users size={18} /> My circles</Link>
           {snapshot && <Link className="nav-item" href={`/audit/${snapshot.auditId}`}><ListChecks size={18} /> Public audit</Link>}
+          <Link className="nav-item" href="/proof"><ShieldCheck size={18} /> Testnet contract proof</Link>
           <Link className="nav-item" href="/status"><Activity size={18} /> System status</Link>
         </nav>
         <div className="sidebar-footer">

@@ -1,0 +1,194 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+import * as schema from "../../db/schema.ts";
+import { contributionView } from "../contributions/ledger.ts";
+import { castPayoutVote, payoutRehearsalView } from "../payouts/rehearsal.ts";
+import type { PayoutVoteInput } from "../payouts/rules.ts";
+import { CircleFailure, type CreateCircleInput, type JoinCircleInput } from "./rules.ts";
+
+const { profiles, circles, members, invitations, events, jobs } = schema;
+type Database = PgDatabase<PgQueryResultHKT, typeof schema>;
+type Transaction = Pick<Database, "insert" | "select">;
+type Circle = typeof circles.$inferSelect;
+const inviteLifetime = 7 * 24 * 60 * 60 * 1_000;
+
+function hashToken(token: string) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function circleTerms(circle: Circle) {
+  return {
+    id: circle.id,
+    name: circle.name,
+    memberCount: circle.memberCount,
+    contribution: circle.contribution.toString(),
+    approvalThreshold: circle.approvalThreshold,
+    period: circle.period,
+    timeZone: circle.timeZone,
+    graceDays: circle.graceDays,
+    status: circle.status,
+    startedAt: circle.startedAt?.toISOString() ?? null,
+  };
+}
+
+async function createInvitation(tx: Transaction, circleId: string, slots: number, now: Date) {
+  const token = randomBytes(32).toString("hex");
+  const expiresAt = new Date(now.getTime() + inviteLifetime);
+  await tx.insert(invitations).values({
+    id: randomUUID(), circleId, tokenHash: hashToken(token), useLimit: slots, createdAt: now, expiresAt,
+  });
+  return { token, expiresAt: expiresAt.toISOString() };
+}
+
+async function lockCircle(tx: Transaction, circleId: string) {
+  const [circle] = await tx.select().from(circles).where(eq(circles.id, circleId)).for("update");
+  return circle;
+}
+
+function missingCircle() {
+  return new CircleFailure("NOT_FOUND", "This circle could not be found.");
+}
+
+function missingInvite() {
+  return new CircleFailure("INVITE_UNAVAILABLE", "This invitation is unavailable or expired.");
+}
+
+export class CircleService {
+  private readonly db: Database;
+
+  constructor(db: Database) {
+    this.db = db;
+  }
+
+  async create(userId: string, input: CreateCircleInput) {
+    return this.db.transaction(async (tx) => {
+      const id = randomUUID();
+      const now = new Date();
+      const { destination, ...terms } = input;
+      await tx.insert(profiles).values({ userId, createdAt: now }).onConflictDoNothing();
+      await tx.insert(circles).values({
+        id, ...terms, organizerId: userId, auditSlug: randomBytes(24).toString("hex"),
+        status: "FORMING", mode: "TESTNET", createdAt: now,
+      });
+      await tx.insert(members).values({
+        id: randomUUID(), circleId: id, userId, slot: 1, destination, destinationConfirmedAt: now,
+      });
+      const invitation = await createInvitation(tx, id, input.memberCount - 1, now);
+      await tx.insert(events).values({ id: randomUUID(), circleId: id, actorId: userId, type: "CIRCLE_CREATED", createdAt: now });
+      return { id, invitation };
+    });
+  }
+
+  async list(userId: string) {
+    const joined = await this.db.select({ circle: circles, slot: members.slot }).from(members)
+      .innerJoin(circles, eq(members.circleId, circles.id))
+      .where(eq(members.userId, userId)).orderBy(desc(circles.createdAt));
+    return joined.map(({ circle, slot }) => ({ ...circleTerms(circle), slot, isOrganizer: circle.organizerId === userId }));
+  }
+
+  async detail(userId: string, circleId: string) {
+    const [access] = await this.db.select({ circle: circles }).from(members)
+      .innerJoin(circles, eq(members.circleId, circles.id))
+      .where(and(eq(members.userId, userId), eq(circles.id, circleId)));
+    if (!access) throw missingCircle();
+    const isOrganizer = access.circle.organizerId === userId;
+    const [people, recent, ledger, payout] = await Promise.all([
+      this.db.select({ slot: members.slot, userId: members.userId, lockedAt: members.destinationLockedAt })
+        .from(members).where(eq(members.circleId, circleId)).orderBy(asc(members.slot)),
+      this.db.select({ id: events.id, type: events.type, createdAt: events.createdAt })
+        .from(events).where(eq(events.circleId, circleId)).orderBy(desc(events.createdAt), desc(events.id)).limit(15),
+      contributionView(this.db, circleId, userId, isOrganizer),
+      payoutRehearsalView(this.db, circleId, userId),
+    ]);
+    return {
+      ...circleTerms(access.circle),
+      auditSlug: access.circle.auditSlug,
+      isOrganizer,
+      members: people.map(({ slot, userId: memberId, lockedAt }) => ({
+        slot, isYou: memberId === userId, isOrganizer: memberId === access.circle.organizerId,
+        destinationLocked: lockedAt !== null,
+      })),
+      events: recent.map(({ createdAt, ...event }) => ({ ...event, createdAt: createdAt.toISOString() })),
+      ledger,
+      payout,
+    };
+  }
+
+  async votePayout(userId: string, intentId: string, input: PayoutVoteInput) {
+    return castPayoutVote(this.db, userId, intentId, input);
+  }
+
+  async previewInvite(circleId: string, token: string) {
+    const [match] = await this.db.select({ invitation: invitations, circle: circles })
+      .from(invitations).innerJoin(circles, eq(invitations.circleId, circles.id))
+      .where(and(eq(circles.id, circleId), eq(invitations.tokenHash, hashToken(token))));
+    if (!match || match.circle.status !== "FORMING" || match.invitation.revokedAt ||
+        match.invitation.useCount >= match.invitation.useLimit || match.invitation.expiresAt <= new Date()) {
+      throw missingInvite();
+    }
+    return circleTerms(match.circle);
+  }
+
+  async join(userId: string, circleId: string, input: JoinCircleInput) {
+    return this.db.transaction(async (tx) => {
+      const circle = await lockCircle(tx, circleId);
+      if (!circle) throw missingInvite();
+      const occupants = await tx.select({ slot: members.slot, userId: members.userId }).from(members)
+        .where(eq(members.circleId, circleId));
+      const enrolled = occupants.find((member) => member.userId === userId);
+      if (enrolled) return { id: circleId, slot: enrolled.slot };
+
+      const [invitation] = await tx.select().from(invitations)
+        .where(and(eq(invitations.circleId, circleId), eq(invitations.tokenHash, hashToken(input.token))));
+      const now = new Date();
+      if (circle.status !== "FORMING" || !invitation || invitation.revokedAt || invitation.expiresAt <= now ||
+          invitation.useCount >= invitation.useLimit) throw missingInvite();
+      const occupied = new Set(occupants.map(({ slot }) => slot));
+      const slot = Array.from({ length: circle.memberCount }, (_, index) => index + 1).find((position) => !occupied.has(position));
+      if (slot === undefined) throw new CircleFailure("CIRCLE_FULL", "All member slots are filled.");
+
+      await tx.insert(profiles).values({ userId, createdAt: now }).onConflictDoNothing();
+      await tx.insert(members).values({
+        id: randomUUID(), circleId, userId, slot, destination: input.destination, destinationConfirmedAt: now,
+      });
+      await tx.update(invitations).set({ useCount: sql`${invitations.useCount} + 1` }).where(eq(invitations.id, invitation.id));
+      await tx.insert(events).values({ id: randomUUID(), circleId, actorId: userId, type: "MEMBER_JOINED", createdAt: now });
+      return { id: circleId, slot };
+    });
+  }
+
+  async issueInvite(userId: string, circleId: string) {
+    return this.db.transaction(async (tx) => {
+      const circle = await lockCircle(tx, circleId);
+      if (!circle || circle.organizerId !== userId) throw missingCircle();
+      if (circle.status !== "FORMING") throw new CircleFailure("CIRCLE_LOCKED", "This circle has already started.");
+      const [{ count }] = await tx.select({ count: sql<number>`count(*)::int` }).from(members).where(eq(members.circleId, circleId));
+      if (count >= circle.memberCount) throw new CircleFailure("CIRCLE_FULL", "All member slots are filled.");
+      const now = new Date();
+      await tx.update(invitations).set({ revokedAt: now }).where(and(eq(invitations.circleId, circleId), isNull(invitations.revokedAt)));
+      return createInvitation(tx, circleId, circle.memberCount - count, now);
+    });
+  }
+
+  async start(userId: string, circleId: string) {
+    return this.db.transaction(async (tx) => {
+      const circle = await lockCircle(tx, circleId);
+      if (!circle || circle.organizerId !== userId) throw missingCircle();
+      if (circle.startedAt) return { id: circle.id, status: circle.status };
+      if (circle.status !== "FORMING") throw new CircleFailure("CIRCLE_LOCKED", "This circle is closed.");
+      const [{ count }] = await tx.select({ count: sql<number>`count(*)::int` }).from(members).where(eq(members.circleId, circleId));
+      if (count !== circle.memberCount) throw new CircleFailure("CIRCLE_NOT_READY", "Every member must join and confirm the demo destination.");
+      const now = new Date();
+      await tx.update(members).set({ destinationLockedAt: now }).where(eq(members.circleId, circleId));
+      await tx.update(invitations).set({ revokedAt: now }).where(and(eq(invitations.circleId, circleId), isNull(invitations.revokedAt)));
+      await tx.update(circles).set({ status: "PROVISIONING", startedAt: now }).where(eq(circles.id, circleId));
+      await tx.insert(jobs).values({
+        id: randomUUID(), businessKey: `provision-wallet:${circleId}`, kind: "PROVISION_WALLET", targetId: circleId,
+        state: "PENDING", runAfter: now,
+      });
+      await tx.insert(events).values({ id: randomUUID(), circleId, actorId: userId, type: "CIRCLE_STARTED", createdAt: now });
+      return { id: circleId, status: "PROVISIONING" as const };
+    });
+  }
+}

@@ -1,0 +1,24 @@
+import { circleIdSchema, inviteTokenSchema } from "../domain/circles/rules.ts";
+
+export const authReturnCookie = "circlepot_auth_next";
+
+export function workspaceReturnPath(value: unknown): string {
+  if (typeof value !== "string" || !value.startsWith("/circles") || value.includes("\\")) return "/circles";
+  const url = new URL(value, "https://circlepot.invalid");
+  if (url.origin !== "https://circlepot.invalid") return "/circles";
+  if (url.pathname === "/circles" || url.pathname === "/circles/new") return url.pathname;
+
+  const [, root, id, action, extra] = url.pathname.split("/");
+  if (root !== "circles" || !circleIdSchema.safeParse(id).success || extra !== undefined) return "/circles";
+  if (action === undefined) return `/circles/${id}`;
+  const invite = inviteTokenSchema.safeParse(url.searchParams.get("invite"));
+  return action === "join" && invite.success ? invitePath(id, invite.data) : "/circles";
+}
+
+export function invitePath(circleId: string, token: string) {
+  return `/circles/${circleId}/join?invite=${token}`;
+}
+
+export function signInPath(next: string) {
+  return `/sign-in?${new URLSearchParams({ next: workspaceReturnPath(next) })}`;
+}

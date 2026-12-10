@@ -1,3 +1,7 @@
+import { formatUsdc, stroopsPerUnit } from "../../lib/stellar-amount.ts";
+
+export { formatUsdc };
+
 export const demoMembers = [
   { id: "an", name: "An Nguyen", initials: "AN", role: "Organizer", color: "green" },
   { id: "linh", name: "Linh Tran", initials: "LT", role: "Member", color: "orange" },
@@ -25,7 +29,6 @@ export const payoutSteps: readonly { id: PayoutStep; label: string }[] = [
 ];
 
 const settlementSteps: readonly PayoutStep[] = ["signed", "confirmed", "verified", "completed"];
-const stroopsPerUsdc = 10_000_000n;
 
 export type DemoRound = {
   number: number;
@@ -69,12 +72,6 @@ export function parseDemoCommand(value: unknown): DemoCommand | null {
   return null;
 }
 
-export function formatUsdc(stroops: string) {
-  const amount = BigInt(stroops);
-  const fractional = (amount % stroopsPerUsdc).toString().padStart(7, "0").replace(/0+$/, "").padEnd(2, "0");
-  return `${amount / stroopsPerUsdc}.${fractional}`;
-}
-
 export function roundPot(round: DemoRound) {
   return Object.values(round.contributions).reduce((sum, amount) => sum + BigInt(amount), 0n).toString();
 }
@@ -84,7 +81,7 @@ export const targetPot = (BigInt(demoTerms.contribution) * BigInt(demoMembers.le
 export function demoPayoutQuote(amount: string) {
   const fee = 5_000_000n;
   const gross = BigInt(amount);
-  const estimate = ((gross > fee ? gross - fee : 0n) * 25_000n) / stroopsPerUsdc;
+  const estimate = ((gross > fee ? gross - fee : 0n) * 25_000n) / stroopsPerUnit;
   return { fee: fee.toString(), estimate, minimum: (estimate * 98n) / 100n };
 }
 

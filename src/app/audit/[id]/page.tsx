@@ -2,11 +2,13 @@ import { ArrowLeft, FlaskConical, ListChecks } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AppBrand } from "@/components/app-brand";
-import { getDemoStore, isDemoId } from "@/server/db/demo-store";
+import { demoPersistence } from "@/server/db/demo-persistence";
+import { isDemoId } from "@/server/db/demo-store";
 import { demoTerms, describeEvent } from "@/server/domain/demo";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+export const metadata = { robots: { index: false, follow: false } };
 
 const timestamp = new Intl.DateTimeFormat("en", {
   dateStyle: "medium", timeStyle: "short", timeZone: "UTC",
@@ -14,7 +16,7 @@ const timestamp = new Intl.DateTimeFormat("en", {
 
 export default async function AuditPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const snapshot = isDemoId(id) ? getDemoStore().readAudit(id) : null;
+  const snapshot = isDemoId(id) ? await demoPersistence()?.readAudit(id) : null;
   if (!snapshot) notFound();
 
   return (

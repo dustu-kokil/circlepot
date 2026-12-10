@@ -1,0 +1,175 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { and, asc, desc, eq, ne } from "drizzle-orm";
+import type { CircleDatabase, CircleTransaction } from "../../db/runtime.ts";
+import { circles, contributions, events, jobs, ledgerPayments, members, roundMembers, rounds, wallets, type PaymentOutcome } from "../../db/schema.ts";
+import {
+  isStellarAccount, type IncomingStellarPayment, type StellarHead, type StellarPage, type WalletInspection,
+} from "../../integrations/stellar/horizon.ts";
+import { roundDeadlines } from "./deadlines.ts";
+import { enqueuePayoutPreparation } from "../payouts/rehearsal.ts";
+
+export async function attachWallet(db: CircleDatabase, circleId: string, address: string, issuer: string, custodyReference: string) {
+  const reference = custodyReference.trim();
+  if (!isStellarAccount(address) || !isStellarAccount(issuer) || address === issuer || !reference || reference.length > 120) {
+    throw new Error("Enter a valid Stellar Testnet account and a custody reference of 1 to 120 characters.");
+  }
+  return db.transaction(async (tx) => {
+    const [circle] = await tx.select().from(circles).where(eq(circles.id, circleId)).for("update");
+    if (!circle) throw new Error("Circle not found.");
+    const [existing] = await tx.select().from(wallets).where(eq(wallets.circleId, circleId));
+    if (existing) {
+      if (existing.address !== address || existing.assetIssuer !== issuer || existing.custodyReference !== reference) {
+        throw new Error("This circle already has a different wallet binding.");
+      }
+      return existing.id;
+    }
+    if (circle.status !== "PROVISIONING") throw new Error("Only a circle awaiting wallet setup can accept a wallet.");
+    const id = randomUUID();
+    const inserted = await tx.insert(wallets).values({
+      id, circleId, address, assetIssuer: issuer, custodyReference: reference, status: "VERIFYING",
+    }).onConflictDoNothing().returning({ id: wallets.id });
+    if (inserted.length === 0) throw new Error("This wallet is already bound to another circle.");
+    await tx.update(jobs).set({ runAfter: new Date(), lastError: null }).where(and(
+      eq(jobs.businessKey, `provision-wallet:${circleId}`), eq(jobs.state, "PENDING"),
+    ));
+    return id;
+  });
+}
+
+export async function provisioningTarget(db: CircleDatabase, circleId: string) {
+  const [row] = await db.select({ circle: circles, wallet: wallets }).from(circles)
+    .leftJoin(wallets, eq(wallets.circleId, circles.id)).where(eq(circles.id, circleId));
+  return row;
+}
+
+export async function activateWallet(
+  tx: CircleTransaction, circleId: string, walletId: string, inspection: Extract<WalletInspection, { ready: true }>, openedAt: Date,
+) {
+  const [circle] = await tx.select().from(circles).where(eq(circles.id, circleId)).for("update");
+  if (circle?.status !== "PROVISIONING") return;
+  const joined = await tx.select().from(members).where(eq(members.circleId, circleId)).orderBy(asc(members.slot));
+  if (joined.length !== circle.memberCount || joined.some((member) => !member.destinationLockedAt)) {
+    throw new Error("Circle membership changed before wallet activation.");
+  }
+  const roundId = randomUUID();
+  const timing = roundDeadlines(openedAt, circle.period, circle.timeZone, circle.graceDays);
+  await tx.update(wallets).set({
+    status: "READY", cursor: inspection.cursor, checkedLedger: inspection.ledger, checkedLedgerHash: inspection.hash, readyAt: openedAt,
+  }).where(and(eq(wallets.id, walletId), eq(wallets.circleId, circleId)));
+  await tx.insert(rounds).values({
+    id: roundId, circleId, number: 1, status: "OPEN", openedAt, winnerMemberId: joined[0].id, ...timing,
+  });
+  await tx.insert(roundMembers).values(joined.map((member) => ({
+    id: randomUUID(), roundId, walletId, memberId: member.id,
+    memo: `CP-${randomBytes(8).toString("hex").toUpperCase()}`, expectedAmount: circle.contribution,
+  })));
+  await tx.update(circles).set({ status: "ACTIVE" }).where(eq(circles.id, circleId));
+  await tx.insert(jobs).values({
+    id: randomUUID(), businessKey: `poll-contributions:${circleId}`, kind: "POLL_CONTRIBUTIONS", targetId: circleId,
+    state: "PENDING", runAfter: openedAt,
+  });
+  await tx.insert(events).values({ id: randomUUID(), circleId, type: "WALLET_READY", createdAt: openedAt });
+}
+
+function paymentOutcome(
+  payment: IncomingStellarPayment, issuer: string, round: typeof rounds.$inferSelect,
+  slot: typeof roundMembers.$inferSelect | undefined, paid: Set<string>,
+): PaymentOutcome {
+  if (payment.assetCode !== "USDC" || payment.assetIssuer !== issuer) return "WRONG_ASSET";
+  if (!payment.memo) return "MISSING_MEMO";
+  if (!slot) return "UNKNOWN_MEMO";
+  if (payment.amount !== slot.expectedAmount) return "WRONG_AMOUNT";
+  if (payment.closedAt < round.openedAt || payment.closedAt > round.graceEndsAt) return "OUT_OF_WINDOW";
+  if (paid.has(slot.id)) return "DUPLICATE";
+  return ["OPEN", "LATE"].includes(round.status) ? "MATCHED" : "ROUND_CLOSED";
+}
+
+export async function reconcilePage(
+  tx: CircleTransaction, circleId: string, walletId: string, fromCursor: string, head: StellarHead, page: StellarPage,
+) {
+  const [wallet] = await tx.select().from(wallets)
+    .where(and(eq(wallets.id, walletId), eq(wallets.circleId, circleId))).for("update");
+  if (!wallet || wallet.cursor !== fromCursor) return;
+  const [round] = await tx.select().from(rounds)
+    .where(and(eq(rounds.circleId, circleId), ne(rounds.status, "PAID"))).for("update");
+  if (!round) return;
+  const entries = await tx.select({ slot: roundMembers, payment: contributions.id }).from(roundMembers)
+    .leftJoin(contributions, eq(contributions.roundMemberId, roundMembers.id)).where(eq(roundMembers.roundId, round.id));
+  const byMemo = new Map(entries.map(({ slot }) => [slot.memo, slot]));
+  const paid = new Set(entries.filter(({ payment }) => payment !== null).map(({ slot }) => slot.id));
+  const changes: (typeof events.$inferInsert)[] = [];
+
+  for (const { cursor, payment } of page.entries) {
+    if (!payment || BigInt(cursor) <= BigInt(fromCursor)) continue;
+    const slot = payment.memo ? byMemo.get(payment.memo) : undefined;
+    const outcome = paymentOutcome(payment, wallet.assetIssuer, round, slot, paid);
+    const [record] = await tx.insert(ledgerPayments).values({
+      id: randomUUID(), walletId, roundId: round.id, operationId: payment.id, cursor, hash: payment.hash,
+      amount: payment.amount, assetCode: payment.assetCode, assetIssuer: payment.assetIssuer, ledgerClosedAt: payment.closedAt, outcome,
+    }).onConflictDoNothing().returning({ id: ledgerPayments.id });
+    if (record && outcome === "MATCHED" && slot) {
+      await tx.insert(contributions).values({ id: randomUUID(), roundMemberId: slot.id, paymentId: record.id });
+      paid.add(slot.id);
+      changes.push({ id: randomUUID(), circleId, type: "PAYMENT_MATCHED", createdAt: payment.closedAt });
+    }
+  }
+
+  if (["OPEN", "LATE"].includes(round.status)) {
+    if (entries.length > 0 && paid.size === entries.length) {
+      const fundedAt = new Date();
+      await tx.update(rounds).set({ status: "FUNDED", fundedAt }).where(eq(rounds.id, round.id));
+      await enqueuePayoutPreparation(tx, round.id, fundedAt);
+      changes.push({ id: randomUUID(), circleId, type: "ROUND_FUNDED", createdAt: fundedAt });
+    } else if (page.drained && head.closedAt > round.graceEndsAt) {
+      await tx.update(rounds).set({ status: "ON_HOLD" }).where(eq(rounds.id, round.id));
+      changes.push({ id: randomUUID(), circleId, type: "ROUND_HELD", createdAt: new Date() });
+    } else if (round.status === "OPEN" && head.closedAt > round.dueAt) {
+      await tx.update(rounds).set({ status: "LATE" }).where(eq(rounds.id, round.id));
+      changes.push({ id: randomUUID(), circleId, type: "ROUND_LATE", createdAt: new Date() });
+    }
+  }
+
+  const cursor = page.entries.at(-1)?.cursor ?? fromCursor;
+  await tx.update(wallets).set({
+    cursor: BigInt(cursor) > BigInt(fromCursor) ? cursor : fromCursor,
+    checkedLedger: page.drained ? head.ledger : wallet.checkedLedger,
+    checkedLedgerHash: page.drained ? head.hash : wallet.checkedLedgerHash,
+  }).where(eq(wallets.id, walletId));
+  if (changes.length > 0) await tx.insert(events).values(changes);
+}
+
+export async function contributionView(db: CircleDatabase, circleId: string, userId: string, isOrganizer: boolean) {
+  const [wallet] = await db.select().from(wallets).where(eq(wallets.circleId, circleId));
+  if (!wallet || wallet.status !== "READY") {
+    const [job] = await db.select({ reason: jobs.lastError }).from(jobs).where(eq(jobs.businessKey, `provision-wallet:${circleId}`));
+    return { setupReason: job?.reason ?? null, round: null };
+  }
+  const [round] = await db.select().from(rounds).where(eq(rounds.circleId, circleId)).orderBy(desc(rounds.number)).limit(1);
+  if (!round) return { setupReason: null, round: null };
+  const [claims, exceptions, poll] = await Promise.all([
+    db.select({
+      memo: roundMembers.memo, expectedAmount: roundMembers.expectedAmount, userId: members.userId,
+      slot: members.slot, confirmedHash: ledgerPayments.hash,
+    }).from(roundMembers).innerJoin(members, eq(roundMembers.memberId, members.id))
+      .leftJoin(contributions, eq(contributions.roundMemberId, roundMembers.id))
+      .leftJoin(ledgerPayments, eq(contributions.paymentId, ledgerPayments.id))
+      .where(eq(roundMembers.roundId, round.id)).orderBy(asc(members.slot)),
+    isOrganizer ? db.select({
+      id: ledgerPayments.id, hash: ledgerPayments.hash, outcome: ledgerPayments.outcome,
+      amount: ledgerPayments.amount, assetCode: ledgerPayments.assetCode, closedAt: ledgerPayments.ledgerClosedAt,
+    }).from(ledgerPayments).where(and(eq(ledgerPayments.roundId, round.id), ne(ledgerPayments.outcome, "MATCHED")))
+      .orderBy(desc(ledgerPayments.ledgerClosedAt)).limit(15) : [],
+    db.select({ reason: jobs.lastError }).from(jobs).where(eq(jobs.businessKey, `poll-contributions:${circleId}`)),
+  ]);
+  const ownSlot = claims.find((claim) => claim.userId === userId);
+  return {
+    setupReason: poll[0]?.reason ?? null,
+    round: {
+      number: round.number, status: round.status, dueAt: round.dueAt.toISOString(),
+      address: wallet.address, issuer: wallet.assetIssuer, memberCount: claims.length,
+      own: ownSlot ? { memo: ownSlot.memo, amount: ownSlot.expectedAmount.toString(), hash: ownSlot.confirmedHash } : null,
+      contributions: claims.map(({ slot, confirmedHash }) => ({ slot, confirmedHash })),
+      exceptions: exceptions.map(({ amount, closedAt, ...entry }) => ({ ...entry, amount: amount.toString(), closedAt: closedAt.toISOString() })),
+    },
+  };
+}

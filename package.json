@@ -12,15 +12,36 @@
     "start": "next start --hostname 127.0.0.1",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/*.test.ts"
+    "test": "node --test tests/*.test.ts",
+    "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.ts",
+    "workspace:check": "node --env-file-if-exists=.env.local scripts/workspace-check.ts",
+    "testnet:probe": "node --env-file-if-exists=.env.local scripts/testnet.ts probe",
+    "testnet:attach": "node --env-file-if-exists=.env.local scripts/testnet.ts attach",
+    "testnet:tick": "node --env-file-if-exists=.env.local scripts/testnet.ts tick",
+    "payout:quote": "node --env-file-if-exists=.env.local scripts/payout.ts quote",
+    "payout:inspect": "node --env-file-if-exists=.env.local scripts/payout.ts inspect",
+    "scheduler:configure": "node --env-file-if-exists=.env.local scripts/scheduler.ts",
+    "soroban:test": "cargo test --locked --manifest-path contracts/circle-registry/Cargo.toml",
+    "soroban:build": "cargo build --locked --release --target wasm32v1-none --manifest-path contracts/circle-registry/Cargo.toml",
+    "soroban:deploy": "node scripts/soroban-proof.ts deploy",
+    "soroban:verify": "node --env-file-if-exists=.env.local scripts/soroban-proof.ts verify"
   },
   "dependencies": {
+    "@gaian-network/sdk": "2.0.0",
+    "@js-temporal/polyfill": "0.5.1",
+    "@stellar/stellar-sdk": "17.5.0",
+    "@supabase/ssr": "0.12.7",
+    "@supabase/supabase-js": "2.120.0",
+    "drizzle-orm": "0.45.4",
     "lucide-react": "0.577.0",
     "next": "16.4.6",
+    "postgres": "4.3.0",
     "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react-dom": "19.2.8",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "@tailwindcss/postcss": "4.3.4",
     "@types/node": "24.19.2",
     "@types/react": "19.2.17",

@@ -1,0 +1,105 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import { PGlite } from "@electric-sql/pglite";
+import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { migrate } from "drizzle-orm/pglite/migrator";
+import { workspaceReturnPath } from "../src/server/auth/return-path.ts";
+import * as schema from "../src/server/db/schema.ts";
+import { CircleFailure, createCircleSchema, demoDestination } from "../src/server/domain/circles/rules.ts";
+import { CircleService } from "../src/server/domain/circles/service.ts";
+
+const settings = {
+  name: "Mekong Savings Circle",
+  memberCount: 3,
+  contribution: "20.0000001",
+  period: "WEEKLY",
+  timeZone: "Asia/Ho_Chi_Minh",
+  graceDays: 2,
+  approvalThreshold: 2,
+  destination: demoDestination,
+};
+
+function hasCode(code: CircleFailure["code"]) {
+  return (error: unknown) => error instanceof CircleFailure && error.code === code;
+}
+
+test("validates thresholds, amount precision, supported timezone and fixture destinations", () => {
+  assert.equal(createCircleSchema.parse(settings).contribution, 200_000_001n);
+  for (const invalid of [
+    { approvalThreshold: 1 }, { memberCount: 4 }, { contribution: "1.00000001" },
+    { contribution: "922337203685.4775807" }, { timeZone: "+01:00" }, { destination: "personal-qr" },
+  ]) assert.equal(createCircleSchema.safeParse({ ...settings, ...invalid }).success, false);
+});
+
+test("preserves valid invitations through sign-in and constrains callback destinations", () => {
+  const path = `/circles/${randomUUID()}/join?invite=${"a".repeat(64)}`;
+  assert.equal(workspaceReturnPath(path), path);
+  assert.equal(workspaceReturnPath(`${path}&unused=other`), path);
+  for (const invalid of ["//example.com/", "https://example.com", "/circles/../status", "/circles\\@evil.example", "/circles/example/join"]) {
+    assert.equal(workspaceReturnPath(invalid), "/circles");
+  }
+});
+
+test("Postgres circle formation locks slots, destinations and one provisioning job", async () => {
+  const engine = new PGlite();
+  try {
+    await engine.exec("CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);");
+    const db = drizzle(engine, { schema });
+    await migrate(db, { migrationsFolder: "./drizzle" });
+    const service = new CircleService(db);
+    const [organizer, second, third, outsider] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    for (const id of [organizer, second, third, outsider]) {
+      await engine.query("INSERT INTO auth.users(id) VALUES ($1)", [id]);
+    }
+    const input = createCircleSchema.parse(settings);
+    const circle = await service.create(organizer, input);
+    const preview = await service.previewInvite(circle.id, circle.invitation.token);
+    assert.equal(preview.contribution, "200000001");
+    assert.equal((await service.list(organizer)).length, 1);
+    assert.deepEqual(await service.list(outsider), []);
+    await assert.rejects(service.detail(outsider, circle.id), hasCode("NOT_FOUND"));
+    await assert.rejects(service.start(organizer, circle.id), hasCode("CIRCLE_NOT_READY"));
+    await assert.rejects(service.issueInvite(outsider, circle.id), hasCode("NOT_FOUND"));
+    const replacement = await service.issueInvite(organizer, circle.id);
+    await assert.rejects(service.previewInvite(circle.id, circle.invitation.token), hasCode("INVITE_UNAVAILABLE"));
+    const stored = await db.select().from(schema.invitations).where(eq(schema.invitations.circleId, circle.id));
+    assert.equal(stored.length, 2);
+    assert.ok(stored.every((invite) => ![circle.invitation.token, replacement.token].includes(invite.tokenHash)));
+
+    const details = { token: replacement.token, destination: demoDestination } as const;
+    const [joinA, joinB] = await Promise.all([service.join(second, circle.id, details), service.join(third, circle.id, details)]);
+    assert.deepEqual([joinA.slot, joinB.slot].sort(), [2, 3]);
+    assert.deepEqual(await service.join(second, circle.id, details), joinA);
+    await assert.rejects(service.join(outsider, circle.id, details), hasCode("INVITE_UNAVAILABLE"));
+    await assert.rejects(service.start(second, circle.id), hasCode("NOT_FOUND"));
+
+    const [firstStart, secondStart] = await Promise.all([service.start(organizer, circle.id), service.start(organizer, circle.id)]);
+    assert.deepEqual(firstStart, { id: circle.id, status: "PROVISIONING" });
+    assert.deepEqual(secondStart, firstStart);
+    const detail = await service.detail(second, circle.id);
+    assert.equal(detail.isOrganizer, false);
+    assert.equal(detail.members.length, 3);
+    assert.ok(detail.members.every((member) => member.destinationLocked));
+    assert.equal(detail.members.find((member) => member.isYou)?.slot, joinA.slot);
+    assert.equal(detail.events.filter((event) => event.type === "CIRCLE_STARTED").length, 1);
+    assert.equal(JSON.stringify(detail).includes(organizer), false);
+    assert.equal(JSON.stringify(detail).includes(replacement.token), false);
+    const queued = await db.select().from(schema.jobs).where(eq(schema.jobs.targetId, circle.id));
+    assert.equal(queued.length, 1);
+    assert.equal(queued[0].state, "PENDING");
+    await assert.rejects(service.issueInvite(organizer, circle.id), hasCode("CIRCLE_LOCKED"));
+
+    const anotherCircle = await service.create(organizer, input);
+    await db.update(schema.invitations).set({
+      createdAt: sql`now() - interval '2 days'`,
+      expiresAt: sql`now() - interval '1 day'`,
+    }).where(eq(schema.invitations.circleId, anotherCircle.id));
+    await assert.rejects(service.join(outsider, anotherCircle.id, {
+      token: anotherCircle.invitation.token, destination: demoDestination,
+    }), hasCode("INVITE_UNAVAILABLE"));
+  } finally {
+    await engine.close();
+  }
+});
