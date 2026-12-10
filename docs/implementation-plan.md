@@ -2,22 +2,28 @@
 
 Updated 10 December 2026. Target submission 18 December. The public event lists 20 December as the submission deadline and 21–29 December for judging. The team’s registration and account-level submission access still need verification. [Rise In event schedule and eligibility](https://www.risein.com/programs/build-your-bridge-hackathon)
 
-## Start today · 10 December
+## Prototype phases
+
+| Phase | Status | Deliverable | Exit check |
+| --- | --- | --- | --- |
+| 1. Local walkthrough | Implemented | Next.js dashboard with a seeded circle, three demo identities, simulated funding and voting, payout tracker, and public audit. The state survives reloads in local SQLite. | Cover a full round in the app. A second approval unlocks one simulated payout and only completion opens the next round. |
+| 2. Accounts and circle formation | Planned | Supabase Auth, Postgres migrations, GitHub sign-in, invites, membership, destination confirmation, and per-circle permission checks. | Three separately authenticated people join distinct slots. Starting freezes terms. A second browser can read activity but cannot act as another member. |
+| 3. Testnet contributions | Credential-gated | Verify Horizon, Fystack wallet provisioning, test USDC issuer, reserve and trustline. Add cursor-based ingestion and exception handling. | Disposable wallets contribute on Stellar Testnet. A duplicate or unmatched operation is classified once. |
+| 4. Sandbox payouts | Credential-gated | Verify Gaian chain 148 and Fystack Stellar signing. Add durable jobs, quote bounds, envelope checks, replay protection, and debit reconciliation. | An approved round produces one independently verified Stellar debit and one correctly labeled Gaian sandbox receipt. |
+| 5. Release and evidence | Planned | Deploy with the selected mode, configure Supabase Cron, run recovery and mobile checks, and capture the demo. | The deployed flow and independent public audit agree with integration status. |
+
+Phase 1 uses a disposable SQLite adapter and a local demo session for each browser. It gives the domain rules and UI a working end-to-end path before replacing the storage and identity adapters in Phase 2. The dates below remain the hackathon schedule.
+
+## Foundation checklist
 
 | ID | Work | Done when |
 | --- | --- | --- |
-| M0.1 | Confirm repository and toolchain. | The repo has its original blueprint and revised documentation. This workspace has Node 24.19.0, npm 11.17.0, and Git. A Docker client is installed, and its daemon was unavailable to the current shell. |
+| M0.1 | Confirm repository and toolchain. | The repo has the revised documentation. This workspace has Node 24.19.0, npm 11.17.0, and Git. |
 | M0.2 | Bootstrap the foundation. | Create one Next.js 16 app with TypeScript, App Router, Tailwind, and npm. Preserve the root documentation and Git history. Commit the lockfile, add a blank environment example and configuration validation, and verify lint, type checking, and build locally. |
 | M0.3 | Create the probe harness and check credentials. | Add a single command per probe, with dry execution through fixtures. Run the public Horizon check from an environment with network access. Confirm Fystack and Gaian sandbox access and Stellar Passport registration in parallel where credentials are available. |
 | M0.4 | Prepare provider-independent work. | Scaffold domain modules and draft the first schema migration with the [data and API contracts](data-and-api.md). Set up local-only fixture adapters. Keep provider-backed wallet and payout actions gated behind the [runbook](integrations.md). |
 
-Use Node 24 and npm from the current workspace. In PowerShell, `npm.cmd` is an available npm entry point. If create-next-app rejects the existing documentation, generate the app in a temporary child directory. Review its generated files before moving the application files into the repo root. Hosted database, Auth OAuth, and cron setup can run after the scaffold, with local Postgres or a separate Supabase project for development.
-
-```powershell
-npx.cmd --yes create-next-app@16 circlepot-scaffold --ts --tailwind --eslint --app --src-dir --empty --use-npm --disable-git --skip-install --yes
-```
-
-Keep the repo root README when moving the scaffold. Run `npm.cmd install` from the repo root to generate the lockfile. Add a `typecheck` script with `tsc --noEmit` and run it alongside lint and the build. [create-next-app CLI reference](https://nextjs.org/docs/app/api-reference/cli/create-next-app)
+The scaffold is in the repo root. Use Node 24 and the [README](../README.md) to run it. The first hosted milestone adds a separate Supabase project for development.
 
 ## Milestones
 

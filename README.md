@@ -14,6 +14,17 @@ CirclePot is a testnet prototype for rotating savings circles. Members contribut
 | [Integration runbook](docs/integrations.md) | Stellar, Fystack, and Gaian setup, probes, and fallbacks |
 | [Verification and demo](docs/verification-and-demo.md) | Test cases, demo walkthrough, and submission checklist |
 
-The [original blueprint](CirclePot%20Product%20%26%20Technical%20Blueprint.md) records the initial proposal. Use the document that owns each topic when building from the revised plan.
+## Run the local prototype
 
-As of 10 December 2026 the application is at the documentation and preflight stage. The integration runbook records the checks required before enabling partner payouts.
+With Node.js 24 installed, run these commands from the repository root.
+
+```powershell
+npm.cmd ci
+npm.cmd run dev
+```
+
+Open [localhost on port 3000](http://127.0.0.1:3000). The demo starts with An’s contribution already recorded. Record Linh’s contribution, switch to Minh and contribute, then approve from two different member profiles. Switch to An to run the simulated payout. Open the public audit or go to the next round from the payout tracker.
+
+The demo saves each browser session to local SQLite under `.circlepot/`. All payments, signing, and provider results are simulated. The member selector represents demo identities. Supabase sign-in and real Stellar Testnet and Gaian sandbox requests are scheduled in the [next phases](docs/implementation-plan.md#prototype-phases).
+
+Run `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test`, and `npm.cmd run build` to verify changes.
