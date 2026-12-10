@@ -1,0 +1,27 @@
+{
+  "network": "testnet",
+  "contractId": "CBEE5O5ECAMTFYRRBRPFFRT5ISYY63W4ZZT6DAYXIU47TNO6HLZDWBDH",
+  "deploymentTransaction": "4cc48711bf0b2c738454c2edcfd8eb77e01ce69fae8472e68cd201d4337ffc1f",
+  "circleId": "a2a2cd6df8aeee331a0cea00c12799645c88eac5b9e0196c923db72e90f0d30d",
+  "round": 1,
+  "threshold": 2,
+  "members": [
+    "GBQWX6RPNYGTML7EDTHXQMEVZROWP7LJRTYF2INTUGQ6ZGPVT6EK2KFT",
+    "GC3XYOBGUC3KMWT4MJQDTQPZFAY4UFWAP3P5GZWN5IKUTVERDZ77NFKK",
+    "GDXMVXJPD6GC2YOUIQU6SPAGCDQNHJAGAIAV74G4752SIZI5S5NCVS4A"
+  ],
+  "termsHash": "c0f28f78852ddd1b877b118e62a4eb5563574bae6db5bd33150428b313502b89",
+  "proposalTransaction": "585066eb3671bea62aa3721ac4265462ed522b35f963c9fd0bd63c547dfc5830",
+  "voteTransactions": [
+    "89d2c76f6cc5160b0dbba7584da70dd3c1fa72f0d5f0fb0301cc88e7a796d26e",
+    "3726c0a3ebb7fc48b0225978be4d059d14276f2d2bf185d61031c185ab0ad084"
+  ],
+  "wasmSha256": "27a9daa603cf6fd2ca0b52ecf9a0df03e513e5e7ca087f95daa7390cfccc40b4",
+  "rustVersion": "rustc 1.94.0 (4a4ef493e 2026-03-02)",
+  "sourceSha256": {
+    "Cargo.toml": "932647818aa39b4ce7f771ece2d3e69fdfa19ff845e427faf5d48d2d482d49f4",
+    "Cargo.lock": "e6baa28314d56fc21f8c915420b6fbe09a54de5e08f8a232ac79ca424663450a",
+    "src/lib.rs": "71a90de22b53550593d21a4adbef0409368841d1e889962aec1a302171b2a0af",
+    "src/tests.rs": "6df0da2421ecb03d4cba5375f8dcc993fd8717451bb68a4fa2662f4882334e5b"
+  }
+}

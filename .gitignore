@@ -1,4 +1,6 @@
 /node_modules/
+/contracts/circle-registry/target/
+/contracts/circle-registry/test_snapshots/
 /.next/
 /.circlepot/
 /.npm-cache/
