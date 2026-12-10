@@ -33,6 +33,14 @@ Updated 10 December 2026. These are implementation contracts for the first migra
 
 Add foreign keys and enforce parent scope in commands and composite references where appropriate. Check that the winner belongs to the circle. Lock the round row while classifying accepted contributions and the intent row while counting votes. Use financial uniqueness constraints as a second defense against concurrent processing.
 
+The Phase 2 migration creates profiles, circles, memberships, invites, events, and jobs in the private `circlepot` schema. Formation stores a fixed Vietnam demo destination confirmation per member. Provider-validated payout destinations follow in a later phase.
+
+The Phase 3 migration adds the testnet wallet binding, rounds, round-specific memos, ledger operations, and matched contributions. The wallet stores the latest reconciled ledger sequence and hash alongside its paging token to detect a reset or a gap. Unmatched payment outcomes and round transitions persist in the same database transactions as their source records.
+
+Phase 4 adds `payout_intents`, `payout_revisions`, and `payout_votes` for the rehearsal. The first revision snapshots the locked recipient, sample quote terms, and approval threshold. One vote is permitted per round-member and revision. The quorum transaction queues one readiness check. The job records a blocked rehearsal, and the underlying round remains `FUNDED`. Provider settlement requires a separate executable proposal and fresh approvals.
+
+Phase 5 adds private `demo_sessions` and `runtime_checks`. Hosted demo sessions expire after seven days. Runtime checks store a service name, a coarse outcome, and the observed and last successful timestamps.
+
 ## State transitions
 
 | Entity | Successful path | Exceptions |
@@ -53,12 +61,13 @@ All mutation bodies use Zod validation and a request-size limit. Return a resour
 | `GET /auth/callback` | OAuth redirect | Exchange the Supabase auth code and redirect to an allowlisted local path. |
 | `GET /api/circles` | Signed-in user | List the user’s circles and next actions. |
 | `POST /api/circles` | Signed-in user | Create a circle and initial invitations from validated rules. |
+| `POST /api/circles/:id/invite` | Organizer | Issue a replacement invitation for the remaining slots and revoke prior links. |
 | `POST /api/circles/:id/join` | Invite holder with session | Claim a vacant slot using the invite and confirm a sandbox destination. The server validates destination data before locking it. |
 | `POST /api/circles/:id/start` | Organizer | Freeze rules and request wallet provisioning. Return `202` for pending work. Repeated requests return the same provisioning result. |
 | `GET /api/circles/:id` | Circle member | Return circle, current round, contribution instructions for the caller, and masked activity. |
-| `POST /api/intents/:id/vote` | Circle member | Accept `revision` and `decision`. Repeating the same vote returns the current result. Stale revisions and conflicting votes return `409`. |
-| `GET /api/public/circles/:slug/audit` | Public | Return paginated, allowlisted audit events and truthful evidence labels. Use opaque slugs and a response size cap. |
-| `GET /api/status` | Public | Show configured modes and coarse observed health with last check times. |
+| `POST /api/intents/:id/vote` | Round member | Accept `revision` and `decision` (`APPROVE` or `REJECT`). Repeating the same vote returns the current result. Stale revisions and conflicting votes return `409`. |
+| `GET /api/public/circles/:slug/audit` | Public | Return 20 matched Testnet contributions or lifecycle milestones per page using the opaque audit link and an optional `before` cursor. The projection excludes private member, invite, exception, and destination details. |
+| `GET /api/status` | Public | Show the demo storage mode and coarse observed health. A check becomes stale after three minutes. Manual runs and authenticated scheduler dispatches have separate timestamps. |
 | `POST /api/webhooks/fystack`, `POST /api/webhooks/gaian` | Verified provider | Deduplicate signed events and enqueue reconciliation. |
 | `POST /api/internal/jobs/tick` | Scheduler or local administrator | Authorize with the scoped bearer secret, run bounded work, and return a summary with no sensitive data. |
 

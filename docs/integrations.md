@@ -6,7 +6,7 @@ Updated 10 December 2026. This runbook covers testnet and sandbox only. Record e
 
 | ID | Public evidence | What must be run | Status |
 | --- | --- | --- | --- |
-| U0 | Stellar Testnet Horizon, Friendbot, and Circle test USDC are documented. | Read Horizon network metadata, fund a disposable account, establish a trustline and confirm one test USDC payment. | Public endpoint check from the workspace could not connect. Ledger smoke pending. [Stellar networks](https://developers.stellar.org/docs/networks) · [Circle USDC addresses](https://developers.circle.com/stablecoins/usdc-contract-addresses) |
+| U0 | Stellar Testnet Horizon, Friendbot, and Circle test USDC are documented. | Read Horizon network metadata, fund a disposable account, establish a trustline and confirm one test USDC payment. | Public Horizon probe passed. Funded-account and live contribution checks remain pending. [Stellar networks](https://developers.stellar.org/docs/networks) · [Circle USDC addresses](https://developers.circle.com/stablecoins/usdc-contract-addresses) |
 | U1 | Gaian lists Stellar chain ID `148`, USDC and `fromAddress`. Its order docs describe unsigned Stellar XDR, memo and expiry. | With sandbox credentials, parse the sample QR, quote with the actual pot account, place an order, decode XDR, confirm its expected network and issuer, submit a verified test payment, then verify and obtain terminal status in Gaian. | Documented. Credentialed sandbox flow pending. [Quote](https://developer.gaian.network/v2/api-reference/payments/quote) · [Place order](https://developer.gaian.network/v2/api-reference/payments/place-order) |
 | U2 | Fystack documents SDK/API web3 signing, with published examples for EVM and Solana. The open-source reference shows Stellar MPC workflows. | List available networks in the actual hosted workspace. Provision a disposable Stellar Testnet wallet, fund reserve, add the test USDC trustline, and sign a known Stellar envelope. Confirm returned signature, submission ownership, and parameter shape. | Hosted raw Stellar XDR path unverified. [Fystack networks](https://docs.fystack.io/networks) · [Web3 Sign API](https://docs.fystack.io/web3-sign) · [Stellar reference wallet](https://github.com/fystack/stellar-wallet) |
 | U3 | Fystack documents wallet targeting for policies. | Confirm applicable Stellar action and approval roles. Try signing below quorum, then after quorum. Record whether CirclePot members can be real provider approvers and who else can authorize signing. | Provider enforcement unverified. [Fystack policies](https://docs.fystack.io/policies) |
@@ -14,6 +14,27 @@ Updated 10 December 2026. This runbook covers testnet and sandbox only. Record e
 | U5 | The docs expose Gaian prefunded orders and QR parsing. | Confirm sandbox tenant onboarding, credentials, fee model, request amount units, beneficiary data, and any prefund entitlement or test credit. Confirm Fystack sandbox API access and limits in the same pass. | Tenant settings and pricing unverified. [Gaian documentation](https://developer.gaian.network/v2/introduction) · [Gaian SDK](https://github.com/Gaian-Network/gaian-nodejs) · [Fystack quickstart](https://docs.fystack.io/quickstart) |
 
 U0 proves ledger access. U2 can run in parallel with Gaian QR parsing and quote setup. A full U1 result depends on a valid testnet payer and signing path. Capture an order’s shape with an isolated diagnostic payer if needed. Hosted CirclePot payout mode requires evidence using the actual custody wallet.
+
+## Phase 3 wallet and contribution setup
+
+1. Apply the migrations and start the circle after all members join. Its job waits in wallet setup.
+2. Create a dedicated testnet account in a verified custody environment. Record the custody wallet ID. Fund its reserve with test XLM and add an authorized trustline for the configured test USDC issuer through the custodian. [Stellar Testnet funding](https://developers.stellar.org/docs/networks) · [Fystack reference wallet](https://github.com/fystack/stellar-wallet)
+3. From a trusted operator environment, run `npm.cmd run testnet:attach -- $circleId $stellarAddress $custodyReference` with the circle UUID, wallet public address, and provider wallet ID. This records the operator’s binding. Horizon verifies ledger readiness.
+4. Run `npm.cmd run testnet:tick` to verify the account, XLM reserve, and trustline capacity, then open round one. Member views show payment instructions while the round accepts contributions.
+5. Send the exact test USDC amount with each member’s text memo. A later tick reads confirmed Horizon operations and updates the round. Receipts link to Testnet transactions. The organizer can review extra or unmatched payments.
+
+For scheduled polling, use the [release setup](../README.md#deploy-the-release-candidate) to configure the authenticated `POST /api/internal/jobs/tick` every minute. The local CLI uses the same runner and records a manual observation. Cursor and ledger hash checkpoints are saved with the corresponding writes. A testnet reset or missing checkpoint history pauses ingestion for reconciliation.
+
+Phase 3 uses an operator-attached wallet. Its public address and asset are verified against Horizon. Automatic hosted Fystack key generation, trustline signing, and custody evidence are pending the provider probe.
+
+## Phase 4 payout rehearsal and diagnostics
+
+Every funded round queues a payout rehearsal under a stable round key. The migration also queues preparation for rounds already funded. Members vote on an immutable sample proposal. The quorum queues a readiness check that records `SETTLEMENT_DISABLED` and leaves the round funded. Rehearsal votes authorize the rehearsal only. Future provider-backed settlement requires its own proposal and approvals.
+
+- **Gaian quote.** In a configured sandbox, run `npm.cmd run payout:quote -- $payer 250000 20`. The inputs are the Stellar Testnet payer’s public address, the requested whole VND amount, and the maximum USDC debit. The diagnostic uses Gaian’s sample VietQR and verifies chain 148, currencies, exact amount, debit ceiling, and expiry. Its output excludes beneficiary details and the quote ID. [Gaian quote contract](https://developer.gaian.network/v2/api-reference/payments/quote)
+- **Stellar envelope.** Run `npm.cmd run payout:inspect -- $privateFixturePath` with a private JSON file. Include `unsignedXdr`, `payer`, `destination`, `issuer`, `orderAmount` and `approvedCap` as decimal USDC strings, `memo`, `nextSequence` as a decimal string, `maxFeeStroops` as a positive integer, and `orderExpiresAt` as an ISO timestamp. Supply expected fields from trusted order and wallet records. Optionally include a `signedXdr` returned by the custodian. The diagnostic prints the testnet transaction hash and whether it verified the payer’s signature. [Gaian order and Stellar envelope contract](https://developer.gaian.network/v2/api-reference/payments/place-order)
+
+The Phase 4 diagnostic accepts a single direct USDC payment with the order memo and a finite time window. Hosted Fystack signing, submission, and Gaian settlement reconciliation remain pending credentialed verification.
 
 ## Stellar adapter
 

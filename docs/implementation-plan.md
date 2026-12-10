@@ -1,18 +1,57 @@
 # Implementation plan
 
-Updated 10 December 2026. Target submission 18 December. The public event lists 20 December as the submission deadline and 21–29 December for judging. The team’s registration and account-level submission access still need verification. [Rise In event schedule and eligibility](https://www.risein.com/programs/build-your-bridge-hackathon)
+Updated 11 December 2026. Internal submission target 18 December. The public event lists 20 December as the submission deadline and 21–29 December for judging. The builder confirmed registration. Check the track-specific submission form and exact cutoff in Stellar Passport. [Rise In event schedule and eligibility](https://www.risein.com/programs/build-your-bridge-hackathon)
+
+## Hackathon submission plan
+
+The target is one independently verifiable round. Three members contribute test USDC, two Stellar wallets approve the same proposal on Soroban, and one sandbox payout completes with linked evidence in the public audit.
+
+| Date | Work | Pass check |
+| --- | --- | --- |
+| 11–12 Dec | Verify access and the highest-risk provider paths. Check the Stellar Passport fields. Test Supabase connectivity, GitHub OAuth, and Gaian’s Stellar quote against a disposable Testnet payer. Confirm Fystack sandbox access and probe whether it can sign the required Stellar transaction. | Database and sign-in work. Record exactly which partner operations the actual sandbox supports, with sanitized results. |
+| 12–14 Dec | Build and deploy `contracts/circle-registry/`. Register three member wallets, bind a round proposal to fixed payout terms, and require two independently signed votes. Add the contract result to the public audit. | Testnet contract ID and two vote transaction hashes are available. Outsider votes, duplicate votes, and a single approval cannot reach quorum. The deployed WASM matches a build from the public source commit. |
+| 14–16 Dec | Prove one connected payout when the partner probes pass. Match three genuine Testnet contributions, read quorum for the exact proposal, validate the order envelope, and drive the approved sandbox payout. | One Stellar debit and one completed sandbox order can be matched to the proposal. Retries preserve a single debit, and an ambiguous result is held for reconciliation. |
+| 17–18 Dec | Freeze features. Deploy the candidate, verify the audit in an independent browser, and record one short walkthrough of the strongest supported path. Publish the verified source and submit. | An independent reviewer can open the app and repo, reproduce the contract build, and follow every claimed result to its evidence. |
+
+Verify the highest-risk partner calls first. Gaian documents Stellar XDR for its order flow. Fystack’s public Web3 Sign reference covers EVM and Solana, so confirm raw Stellar signing in the actual sandbox or prove the equivalent operation in a private Fystack reference setup. If the full route remains blocked on 12 December, agree on the strongest qualifying fallback with the organizers and prioritize the proven flows. Label rehearsal results separately in the submission. [Gaian Stellar orders](https://developer.gaian.network/v2/api-reference/payments/place-order) · [Fystack Web3 Sign](https://docs.fystack.io/web3-sign)
+
+Publish the contract ID, deployment and vote transaction hashes, source commit, WASM SHA-256, and rebuild instructions. Add the matched contribution operations, payout transaction hash, and sandbox order evidence for steps actually completed. Keep the demo focused on one three-member circle and one payout rail. [Stellar Testnet deployment guide](https://developers.stellar.org/docs/build/smart-contracts/getting-started/deploy-to-testnet)
+
+### Implementation and verification order
+
+| Phase | Change | Tests before advancing the affected flow |
+| --- | --- | --- |
+| 1. Configured workspace | Connect Next.js and the migration runner to the Supabase project in `.env.local`. Check GitHub OAuth configuration. | Probe both DB URLs, apply migrations against the configured migration connection, then query the latest migration table using the runtime pooler. Check the GitHub OAuth provider and local sign-in route. |
+| 2. Soroban contract | Implement immutable circle membership and proposal terms, wallet-authenticated voting, and quorum. | Run Rust tests for missing authorization, nonmembers, changed proposal terms, duplicate votes, one vote below quorum, two votes at quorum, and rejections that close voting. Build the locked WASM. |
+| 3. Testnet proof | Deploy the exact WASM, register a three-wallet demonstration circle, and capture signed vote transactions. | Fetch and hash the deployed bytes. Query the round before and after each vote. Check that a duplicate or unauthorized vote leaves the state unchanged. |
+| 4. App evidence | Expose the real Soroban result and immutable terms through the demo and audit UI. Keep the existing payout rehearsal separate. | Test network, proposal, and contract mismatches. Run the full Node suite, lint, production build, and an independent browser check. |
+| 5. Partner settlement | Validate Gaian and Fystack on the available tenant. Execute one connected payout only after confirming a compatible route, the verified signer, and a funded round. | Confirm one matched Stellar debit and one terminal sandbox order. Re-run the worker and verify the order and debit stay unique. Track unresolved provider checks explicitly. |
+
+The phases can progress independently where appropriate. Provider access is required for settlement. The contract and its Testnet proof can proceed in parallel.
+
+### Verification results on 11 December 2026
+
+| Phase | Result | Remaining exit check |
+| --- | --- | --- |
+| 1. Configured workspace | `.env.local` reached the configured Supabase migration and runtime connections. Migrations `0000` through `0003` are applied. The production app reached Postgres and redirected the unsigned browser to the GitHub sign-in page. | Enable GitHub in Supabase Auth, then sign in and exercise all three accounts. |
+| 2. Soroban contract | All five Rust tests passed. A clean, locked `wasm32v1-none` release build matched the deployed WASM digest. The source at `c1a859f` matches the hashes in the proof manifest. | Include the exact source revision in the submission. |
+| 3. Testnet proof | Deployed `CircleRegistry`. The round stayed open after one approval, the duplicate vote simulation failed, and a second registered wallet reached quorum. Testnet RPC confirmed all four transaction receipts and both wallet votes on the recorded terms. | Include the contract address and receipt hashes in the submission. |
+| 4. App evidence | `/proof` confirmed live Testnet state from the production build in a fresh mobile-sized browser session. All 19 Node tests, lint, type check, and production build passed. | Verify the same route from the hosted submission URL. |
+| 5. Partner settlement | Horizon Testnet answered. Gaian decoded the sandbox QR, returned `NOT_FOUND` for the configured user, and returned `FORBIDDEN` for a disposable sandbox user whose Vietnam market status was `NOT_STARTED`. Fystack signer access has yet to be verified. | Obtain an approved Gaian sandbox user and verify Fystack signing. Then prove a single payout and replay the reconciliation check. |
+
+The deployed proof is for the demonstration circle. The workspace still needs a signed-in three-member contribution round and a completed sandbox payout before it meets the connected-round submission target.
 
 ## Prototype phases
 
 | Phase | Status | Deliverable | Exit check |
 | --- | --- | --- | --- |
 | 1. Local walkthrough | Implemented | Next.js dashboard with a seeded circle, three demo identities, simulated funding and voting, payout tracker, and public audit. The state survives reloads in local SQLite. | Cover a full round in the app. A second approval unlocks one simulated payout and only completion opens the next round. |
-| 2. Accounts and circle formation | Planned | Supabase Auth, Postgres migrations, GitHub sign-in, invites, membership, destination confirmation, and per-circle permission checks. | Three separately authenticated people join distinct slots. Starting freezes terms. A second browser can read activity but cannot act as another member. |
-| 3. Testnet contributions | Credential-gated | Verify Horizon, Fystack wallet provisioning, test USDC issuer, reserve and trustline. Add cursor-based ingestion and exception handling. | Disposable wallets contribute on Stellar Testnet. A duplicate or unmatched operation is classified once. |
-| 4. Sandbox payouts | Credential-gated | Verify Gaian chain 148 and Fystack Stellar signing. Add durable jobs, quote bounds, envelope checks, replay protection, and debit reconciliation. | An approved round produces one independently verified Stellar debit and one correctly labeled Gaian sandbox receipt. |
-| 5. Release and evidence | Planned | Deploy with the selected mode, configure Supabase Cron, run recovery and mobile checks, and capture the demo. | The deployed flow and independent public audit agree with integration status. |
+| 2. Accounts and circle formation | In progress | Supabase Auth and GitHub sign-in, Postgres migrations, circle creation, expiring invites, membership, demo destination confirmation, and organizer-only start. | Three separately authenticated people join distinct slots on the configured Supabase project. Starting locks terms and queues one wallet setup job. |
+| 3. Testnet contributions | Core implemented | Horizon-verified wallet setup, operator custody binding, round activation, resumable contribution polling, and payment exceptions. | Run the funded-wallet walkthrough in the configured workspace. Confirm Fystack custody and three genuine testnet contributions. |
+| 4. Sandbox payouts | Rehearsal implemented | Funded rounds get immutable sample proposals and member voting. Quorum queues a durable readiness check. Quote and XDR diagnostics are available for the provider probes. | Verify Gaian and Fystack with sandbox credentials, then prove one approved testnet debit and one matching sandbox receipt. |
+| 5. Release and evidence | Release candidate | Public Testnet audit, observed integration status, hosted demo storage, CI checks, and a Supabase Cron setup command. | Deploy the candidate, enable the scheduler, and verify the demo and audit from a separate browser. |
 
-Phase 1 uses a disposable SQLite adapter and a local demo session for each browser. It gives the domain rules and UI a working end-to-end path before replacing the storage and identity adapters in Phase 2. The dates below remain the hackathon schedule.
+Phase 1 uses a disposable SQLite adapter and a local demo session for each browser. Phase 2 adds a separate workspace with Supabase accounts and Postgres-backed circles. The dates below remain the hackathon schedule.
 
 ## Foundation checklist
 

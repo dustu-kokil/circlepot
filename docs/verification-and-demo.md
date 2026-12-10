@@ -1,6 +1,21 @@
 # Verification and demo
 
-Updated 10 December 2026. Verify the behavior against the selected integration modes in the [runbook](integrations.md).
+Updated 11 December 2026. Verify the behavior against the selected integration modes in the [runbook](integrations.md).
+
+## Soroban approval evidence
+
+Open `/proof` in a separate browser session. It should show two approvals and the ledger sequence used for verification. Follow the deployment, proposal, and two vote links and check that they refer to the same contract and demonstration circle. The contract ID, terms hash, compiler version, and WASM digest are in the [proof manifest](../contracts/circle-registry/testnet-proof.json).
+
+| Case | Assertion | Command |
+| --- | --- | --- |
+| Contract authorization | An unsigned invocation or a nonmember cannot vote. | `npm run soroban:test` |
+| Contract integrity | Different terms, invalid membership, duplicate votes, and duplicate proposals are rejected. | `npm run soroban:test` |
+| Contract quorum | One member cannot approve. Two distinct approvals succeed. Sufficient rejections close the round. | `npm run soroban:test` |
+| Deployment verification | The fetched WASM matches the recorded artifact and Testnet shows the same members, terms, and quorum. | `npm run soroban:verify` |
+| Evidence failure handling | The verifier rejects a different network, contract address, WASM, threshold, or terms, and a round below quorum. | `npm test` |
+| Hosted workspace | Both database paths reach Supabase and the runtime pooler sees the applied schema. GitHub OAuth is enabled before testing three member accounts. | `npm run workspace:check -- --after-migrate` |
+
+The demonstration terms hash is SHA-256 of the UTF-8 JSON array `["circlepot-testnet-approval-proof-v1", circleId, round, members, threshold]`, with the values supplied by the manifest and no extra whitespace. Run the [build and verification commands](../README.md#verify-the-soroban-contract) from the source checkout.
 
 ## Acceptance matrix
 
@@ -21,7 +36,7 @@ Updated 10 December 2026. Verify the behavior against the selected integration m
 
 ## Test layers
 
-- **Unit.** Vitest covers exact amount parsing, grace and calendar rules, payout state transitions, quorum math, quote bounds, and declared provider error classes.
+- **Unit.** The Node test runner covers grace and calendar rules, payout state transitions, quorum math, quote bounds, and declared provider error classes.
 - **Postgres integration.** Run migrations on a disposable database and exercise parallel votes, concurrent jobs, ledger deduplication, and transactional outbox writes. Check that claimed jobs recover when a lease expires.
 - **Adapter contracts.** Use redacted provider fixtures for normal and failure responses. Run the real sandbox probes on demand with dedicated test accounts. Save the date, environment, and evidence references.
 - **End to end.** Start clean with three test users, create and join the circle, contribute 20 test USDC each, vote twice, and inspect completion plus the public audit. Run once in fixtures and once in the chosen provider mode when available. Test at mobile width and desktop.
@@ -39,6 +54,14 @@ Updated 10 December 2026. Verify the behavior against the selected integration m
 | 1:55 | One sentence on Stellar, Fystack and Gaian’s verified roles in this build |
 
 Keep a seeded demo with the same headcount and threshold. If quota, account status, or a testnet reset affects the live session, use the recording and any still-valid receipts. Public claims should match the evidence, especially custody quorum, app versus provider approvals, and the difference between sandbox completion and a bank deposit.
+
+## Release candidate
+
+Use the [hosted demo setup](../README.md#deploy-the-release-candidate) for a credentials-free member walkthrough backed by Postgres. The simulation, private workspace, public Testnet audit, and operational status have distinct labels. A browsable Testnet receipt requires a matched on-chain contribution. Rehearsal events describe the approval outcome and carry no settlement reference.
+
+For the recorded fallback, use the existing three-member simulation. Show the first round starting with An’s payment, record Linh and Minh’s payments, approve from both member profiles, run the simulated payout as An, and open the public audit and system status. Keep the Simulation label visible in the video.
+
+**Submission pitch.** CirclePot brings rotating savings circles to Stellar Testnet. Members can verify contributions through ledger receipts and review a shared audit trail. A payout rehearsal shows how member approvals gate the next step. The demo illustrates the intended custody and local payout integrations while sandbox signing and settlement are being verified.
 
 ## Release and submission
 
