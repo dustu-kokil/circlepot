@@ -4,12 +4,43 @@ import { PGlite } from "@electric-sql/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
+import { authCookieOptions } from "../src/server/auth/config.ts";
+import { connectPostgres } from "../src/server/db/connection.ts";
 import { demoStorageMode } from "../src/server/db/demo-persistence.ts";
 import { PostgresDemoStore, pruneExpiredDemos } from "../src/server/db/postgres-demo-store.ts";
 import * as schema from "../src/server/db/schema.ts";
 import { recordRuntimeCheck, runObservedTick } from "../src/server/domain/release/observation.ts";
 import { hourlyTimeline } from "../src/server/domain/release/history.ts";
 import { observedState } from "../src/server/domain/release/status.ts";
+
+test("remote Postgres requires certificate and hostname verification even with an older URL", async () => {
+  const supabase = connectPostgres("postgres://runtime@aws-0-test.pooler.supabase.com/db?sslmode=disable", { max: 1 });
+  const local = connectPostgres("postgres://runtime@127.0.0.1/db?sslmode=disable", { max: 1 });
+  try {
+    assert.equal(local.options.ssl, false);
+    const tls = supabase.options.ssl;
+    assert.ok(tls && typeof tls === "object" && typeof tls.ca === "string");
+    assert.equal(tls.rejectUnauthorized, true);
+    assert.match(tls.ca, /BEGIN CERTIFICATE/);
+    assert.throws(() => connectPostgres("postgres://runtime@127.0.0.1/db?host=remote.example", { max: 1 }), /single-host/);
+  } finally {
+    await Promise.all([supabase.end(), local.end()]);
+  }
+});
+
+test("server auth cookies use HttpOnly and require TLS on the HTTPS deployment origin", (context) => {
+  const saved = process.env.APP_BASE_URL;
+  context.after(() => {
+    if (saved === undefined) delete process.env.APP_BASE_URL;
+    else process.env.APP_BASE_URL = saved;
+  });
+  process.env.APP_BASE_URL = "https://circlepot.example";
+  assert.deepEqual(authCookieOptions(), { secure: true, httpOnly: true, sameSite: "lax" });
+  process.env.APP_BASE_URL = "http://127.0.0.1:3000";
+  assert.deepEqual(authCookieOptions(), { secure: false, httpOnly: true, sameSite: "lax" });
+  process.env.APP_BASE_URL = "http://circlepot.example";
+  assert.throws(authCookieOptions, /HTTPS origin/);
+});
 
 test("Vercel demo storage requires Postgres and the local default uses SQLite", () => {
   const settings = ["VERCEL", "DATABASE_URL", "CIRCLEPOT_DEMO_STORAGE"];

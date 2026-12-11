@@ -30,8 +30,26 @@ const request = (path: string, method = "GET") => fetch(new URL(path, origin), {
   method, redirect: "manual", signal: AbortSignal.timeout(12_000),
 });
 
+const privateResponse = (response: Response) => {
+  const cache = response.headers.get("cache-control") ?? "";
+  return cache.includes("private") && cache.includes("no-store");
+};
+
+const fixtureId = "00000000-0000-4000-8000-000000000000";
+const workspaceEndpoints = [
+  ["GET", "/api/circles"], ["POST", "/api/circles"],
+  ["GET", `/api/circles/${fixtureId}`],
+  ...["invite", "join", "start"].map((action) => ["POST", `/api/circles/${fixtureId}/${action}`]),
+  ["POST", `/api/intents/${fixtureId}/vote`],
+];
+
 const checks = [
   { label: "Public landing", run: async () => (await request("/")).ok },
+  { label: "Sign-in has framing and cache protection", run: async () => {
+    const response = await request("/sign-in");
+    return response.ok && privateResponse(response) && response.headers.get("x-frame-options") === "DENY" &&
+      response.headers.get("content-security-policy")?.includes("frame-ancestors 'none'") === true;
+  } },
   { label: checkScheduler ? "Workspace Postgres, Testnet status, and scheduled tick" : "Workspace Postgres and Testnet status", run: async () => {
     const response = await request("/api/status");
     if (!response.ok) return false;
@@ -44,7 +62,27 @@ const checks = [
     const location = response.headers.get("location");
     if (!location || response.status < 300 || response.status >= 400) return false;
     const target = new URL(location, origin);
+    return target.origin === origin.origin && target.pathname === "/sign-in" && privateResponse(response);
+  } },
+  { label: "All seven workspace endpoints require sign-in", run: async () => {
+    const responses = await Promise.all(workspaceEndpoints.map(([method, path]) => request(path, method)));
+    return responses.every((response) => response.status === 401 && privateResponse(response));
+  } },
+  { label: "OAuth callback without a code returns to sign-in", run: async () => {
+    const response = await request("/auth/callback");
+    const location = response.headers.get("location");
+    if (!location || response.status < 300 || response.status >= 400 || !privateResponse(response)) return false;
+    const target = new URL(location, origin);
     return target.origin === origin.origin && target.pathname === "/sign-in";
+  } },
+  { label: "Legacy simulation endpoints are disabled", run: async () => {
+    const responses = await Promise.all([request("/api/demo"), request("/api/demo", "POST")]);
+    return responses.every((response) => response.status === 404);
+  } },
+  { label: "Public audit rejects an invalid link or cursor", run: async () => {
+    const invalidLink = await request("/api/public/circles/invalid/audit");
+    const invalidCursor = await request(`/api/public/circles/${"0".repeat(48)}/audit?before=invalid`);
+    return invalidLink.status === 404 && invalidCursor.status === 400;
   } },
   { label: "Live Soroban proof", run: async () => {
     const response = await request("/proof");

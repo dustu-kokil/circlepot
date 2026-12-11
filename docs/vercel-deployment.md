@@ -15,13 +15,13 @@ In **Project Settings → Environment Variables**, assign these values to the **
 | `APP_BASE_URL` | The exact stable HTTPS origin, such as `https://your-project.vercel.app`. Use the same hostname visitors and Cron will use. |
 | `NEXT_PUBLIC_SUPABASE_URL` | The URL of the Supabase project used by this deployment. |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | The publishable key from that same Supabase project. |
-| `DATABASE_URL` | That project's Postgres **Transaction pooler** connection string, normally on port `6543`. |
+| `DATABASE_URL` | The project's Postgres **Transaction pooler** URL on port `6543`, using the dedicated `circlepot_runtime` login. Mark it as sensitive in Vercel. |
 | `JOB_TICK_SECRET` | A random secret of at least 32 characters. Use the same value in the operator environment for scheduler setup. |
 | `STELLAR_HORIZON_URL` | `https://horizon-testnet.stellar.org` |
 | `SOROBAN_RPC_URL` | `https://soroban-testnet.stellar.org` |
 | `USDC_ISSUER` | The Circle Testnet issuer listed in `.env.example`. |
 
-Vercel uses Postgres for the legacy simulation store. Keep `DATABASE_MIGRATION_URL` in the operator environment for migrations and scheduler setup. Use the direct or Session pooler connection for that variable. The Gaian keys and user ID are used by local sandbox diagnostics. [Supabase database connections](https://supabase.com/docs/guides/database/connecting-to-postgres)
+Keep `DATABASE_MIGRATION_URL` in the operator environment for migrations and scheduler setup. Use the direct or Session pooler connection with a migration account. CirclePot verifies the Supabase certificate and hostname for both connections. The legacy simulation endpoint is disabled in hosted builds. The Gaian keys and user ID are used by local sandbox diagnostics. [Supabase database connections](https://supabase.com/docs/guides/database/connecting-to-postgres) · [Supabase TLS](https://supabase.com/docs/guides/platform/ssl-enforcement)
 
 ## 3. Configure OAuth and apply migrations
 
@@ -37,9 +37,26 @@ node --env-file=.env.release.local scripts/workspace-check.ts --after-migrate
 
 The migration check confirms both connections can reach the release schema and that GitHub is enabled. In Supabase Table Editor, select `circlepot` to inspect the tables.
 
+Create the application login with a migration account after applying the migrations. In `psql`, set the password interactively using `\password circlepot_runtime`.
+
+```sql
+CREATE ROLE circlepot_runtime LOGIN NOINHERIT;
+GRANT USAGE ON SCHEMA circlepot TO circlepot_runtime;
+GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA circlepot TO circlepot_runtime;
+GRANT DELETE ON circlepot.runtime_check_hours, circlepot.demo_sessions TO circlepot_runtime;
+```
+
+Use `circlepot_runtime.<project-ref>` as the Transaction pooler username and URL-encode its password in `DATABASE_URL`. Keep `circlepot` out of the Supabase Data API exposed schemas. When a migration adds a table, grant the runtime role the operations that the app needs on that table. [Supabase pooler role format](https://supabase.com/docs/guides/database/connecting-to-postgres)
+
+Run the production configuration check before deploying. It checks the HTTPS callback origin, confirms the runtime role has no administrator privileges, and verifies that the Data API's `anon` and `authenticated` roles have no access to the workspace schema.
+
+```powershell
+node --env-file=.env.release.local scripts/workspace-check.ts --production
+```
+
 ## 4. Deploy and verify
 
-Deploy the reviewed `main` revision through the Vercel dashboard. Use the stable production domain to run the smoke check. The check verifies the public landing, the connected Postgres workspace, the GitHub sign-in entry point, the live Soroban result, and that unauthenticated scheduled-job requests are rejected.
+Deploy the reviewed `main` revision through the Vercel dashboard. Use the stable production domain to run the smoke check. It verifies the connected workspace, sign-in and callback behavior, anonymous access restrictions, and the live Soroban result.
 
 ```powershell
 $circlepotOrigin = 'https://your-project.vercel.app'

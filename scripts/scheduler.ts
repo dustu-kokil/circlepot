@@ -1,4 +1,4 @@
-import postgres from "postgres";
+import { connectPostgres } from "../src/server/db/connection.ts";
 
 const connectionUrl = process.env.DATABASE_MIGRATION_URL;
 const secret = process.env.JOB_TICK_SECRET;
@@ -24,7 +24,7 @@ const tickCommand = `
   where origin.name = 'circlepot_app_origin' and token.name = 'circlepot_job_tick_secret';
 `;
 
-const connection = postgres(connectionUrl, { max: 1, prepare: false, connect_timeout: 8 });
+const connection = connectPostgres(connectionUrl, { max: 1, connect_timeout: 8 });
 try {
   await connection.begin(async (tx) => {
     await tx`select pg_advisory_xact_lock(hashtext('circlepot.scheduler'))`;

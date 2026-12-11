@@ -67,7 +67,7 @@ All mutation bodies use Zod validation and a request-size limit. Return a resour
 | `GET /api/circles/:id` | Circle member | Return circle, current round, contribution instructions for the caller, and masked activity. |
 | `POST /api/intents/:id/vote` | Round member | Accept `revision` and `decision` (`APPROVE` or `REJECT`). Repeating the same vote returns the current result. Stale revisions and conflicting votes return `409`. |
 | `GET /api/public/circles/:slug/audit` | Public | Return 20 matched Testnet contributions or lifecycle milestones per page using the opaque audit link and an optional `before` cursor. The projection excludes private member, invite, exception, and destination details. |
-| `GET /api/status` | Public | Show the demo storage mode and coarse observed health. A check becomes stale after three minutes. Manual runs and authenticated scheduler dispatches have separate timestamps. |
+| `GET /api/status` | Public | Show whether the local simulation is enabled and report coarse observed health. A check becomes stale after three minutes. Manual runs and authenticated scheduler dispatches have separate timestamps. |
 | `POST /api/webhooks/fystack`, `POST /api/webhooks/gaian` | Verified provider | Deduplicate signed events and enqueue reconciliation. |
 | `POST /api/internal/jobs/tick` | Scheduler or local administrator | Authorize with the scoped bearer secret, run bounded work, and return a summary with no sensitive data. |
 
