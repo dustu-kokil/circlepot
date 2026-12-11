@@ -18,6 +18,7 @@
   ],
   "wasmSha256": "27a9daa603cf6fd2ca0b52ecf9a0df03e513e5e7ca087f95daa7390cfccc40b4",
   "rustVersion": "rustc 1.94.0 (4a4ef493e 2026-03-02)",
+  "sourceCommit": "c1a859fc5b7638cf7bb96e6c937e456c7439bff6",
   "sourceSha256": {
     "Cargo.toml": "932647818aa39b4ce7f771ece2d3e69fdfa19ff845e427faf5d48d2d482d49f4",
     "Cargo.lock": "e6baa28314d56fc21f8c915420b6fbe09a54de5e08f8a232ac79ca424663450a",

@@ -38,7 +38,7 @@ The organizer takes the first payout slot and invitees take the remaining slots 
 
 The smart contract lives in [contracts/circle-registry/src/lib.rs](contracts/circle-registry/src/lib.rs). It records circle membership, immutable round hashes, and wallet-authorized votes. The `/proof` page reads the deployed contract from Stellar Testnet and links to the recorded deployment, proposal, and vote transactions. The proof uses a dedicated demonstration circle with three disposable wallets.
 
-Install Stellar CLI and Rust 1.94.0. From the repository root, run the following commands. The proof manifest contains the public contract address, source hashes, and expected SHA-256 of the deployed WASM. The same npm scripts work with `npm` on macOS or Linux. [Exact source revision](https://github.com/dustu-kokil/circlepot/tree/c1a859fc5b7638cf7bb96e6c937e456c7439bff6/contracts/circle-registry) · [Proof manifest](contracts/circle-registry/testnet-proof.json) · [Stellar contract verification commands](https://developers.stellar.org/docs/build/guides/testing/differential-tests)
+Install Stellar CLI and Rust 1.94.0. From the repository root, use these commands to test and build the current source, then verify the published Testnet deployment. The manifest records the original Git revision and WASM digest. Check out that revision in a separate worktree to reproduce the deployed binary byte for byte. The same npm scripts work with `npm` on macOS or Linux. [Exact source revision](https://github.com/dustu-kokil/circlepot/tree/c1a859fc5b7638cf7bb96e6c937e456c7439bff6/contracts/circle-registry) · [Proof manifest](contracts/circle-registry/testnet-proof.json)
 
 ```powershell
 rustup toolchain install 1.94.0 --profile minimal --target wasm32v1-none
@@ -48,7 +48,7 @@ npm.cmd run soroban:build
 npm.cmd run soroban:verify
 ```
 
-Verification compares the fetched WASM to the manifest and the local build if present, then reads the current membership, threshold, and approved terms directly from Testnet RPC. `SOROBAN_RPC_URL` can point to another Stellar Testnet RPC. No wallet secret is needed for verification.
+Verification checks the recorded source hashes and compares the fetched WASM against the manifest. It also compares a local WASM built from the exact recorded source when available. It reads the current membership, threshold, and approved terms directly from Testnet RPC. `SOROBAN_RPC_URL` can point to another Stellar Testnet RPC. Verification uses public data.
 
 ## Verify Phase 3 testnet contributions
 

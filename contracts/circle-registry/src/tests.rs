@@ -99,6 +99,26 @@ fn voting_requires_the_member_wallet_authorization() {
 }
 
 #[test]
+fn setup_requires_organizer_authorization() {
+    let env = Env::default();
+    let f = Fixture::new(&env);
+    env.set_auths(&[]);
+    let new_circle = BytesN::from_array(&env, &[4; 32]);
+    assert!(f
+        .client
+        .try_register_circle(
+            &new_circle,
+            &f.organizer,
+            &vec![&env, f.organizer.clone(), f.second.clone()],
+            &2,
+        )
+        .is_err());
+    assert!(f.client.get_circle(&new_circle).is_none());
+    assert!(f.client.try_propose(&f.circle, &2, &f.terms).is_err());
+    assert!(f.client.get_round(&f.circle, &2).is_none());
+}
+
+#[test]
 fn two_rejections_close_a_three_member_round() {
     let env = Env::default();
     let f = Fixture::new(&env);
