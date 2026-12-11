@@ -23,9 +23,7 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Open [localhost on port 3000](http://127.0.0.1:3000). The demo starts with An’s contribution already recorded. Record Linh’s contribution, switch to Minh and contribute, then approve from two different member profiles. Switch to An to run the simulated payout. Open the public audit or go to the next round from the payout tracker.
-
-The demo saves each browser session to local SQLite under `.circlepot/`. All payments, signing, and provider results are simulated. The member selector represents demo identities. Set up the separate Phase 2 workspace for Supabase sign-in and circle creation.
+Open [localhost on port 3000](http://127.0.0.1:3000) for the landing page. The workspace at `/circles` uses Supabase and GitHub sign-in. `/guide` walks an organizer and members through the first round, and `/security` explains how the current Testnet flows handle access, approvals, and payments. The site uses Geist, Geist Mono, and Instrument Serif, the fonts in the [Tallie dashboard reference](https://registry.watermelon.sh/dashboard/tallie-dashboard).
 
 ## Run the Phase 2 workspace
 
@@ -61,18 +59,18 @@ Verification compares the fetched WASM to the manifest and the local build if pr
 
 The operator command accepts a public address and an external wallet reference. Hosted Fystack wallet creation and signing require a separate sandbox probe.
 
-## Rehearse Phase 4 payout approvals
+## Check sandbox settlement readiness
 
-Apply the migrations and fund a Phase 3 testnet round. Run `npm.cmd run testnet:tick` to prepare the proposal, then approve or reject it from separate member accounts on the circle page. The next tick after quorum records that sandbox settlement is unavailable. The round stays funded and the displayed VND values use a sample quote.
+Funded rounds show their settlement status in the workspace. The separate `/proof` page presents the deployed contract and wallet-signed approvals for the demonstration circle.
 
 Run `npm.cmd run payout:check` to verify Gaian's sample sandbox QR and the configured user's Vietnam approval. After both checks pass, use the [Phase 4 diagnostics](docs/integrations.md#phase-4-payout-rehearsal-and-diagnostics) to test a sandbox quote and validate Stellar XDR before a future signing integration.
 
 ## Deploy the release candidate
 
-1. Run `npm.cmd run db:migrate` against a Supabase development project using its direct or session-mode migration connection. The hosted simulation uses Postgres and its public audit links expire after seven days.
-2. Deploy the application as a Next.js project on Vercel with Node.js 24. Set `CIRCLEPOT_DEMO_STORAGE=postgres` and the pooled `DATABASE_URL` on the host. Add the Phase 2 Auth variables and the exact HTTPS `APP_BASE_URL` to enable the separate circle workspace. [Next.js on Vercel](https://vercel.com/docs/frameworks/full-stack/nextjs)
+1. Run `npm.cmd run db:migrate` against a Supabase development project using its direct or session-mode migration connection.
+2. Deploy the application as a Next.js project on Vercel with Node.js 24. Set the pooled `DATABASE_URL`, the workspace Auth variables, and the exact HTTPS `APP_BASE_URL`. [Next.js on Vercel](https://vercel.com/docs/frameworks/full-stack/nextjs)
 3. Set the same `JOB_TICK_SECRET` on the host and in the local environment alongside `DATABASE_MIGRATION_URL` and `APP_BASE_URL`. With Supabase Cron, Vault and `pg_net` enabled, run `npm.cmd run scheduler:configure`. It places the origin and secret in Vault and schedules the authenticated tick every minute. [Supabase Cron](https://supabase.com/docs/guides/cron/quickstart) · [Supabase Vault](https://supabase.com/docs/guides/database/vault)
-4. Open `/status` after the first scheduled tick. Walk through the simulation, then open its audit in a separate browser session. In the workspace, open the circle’s **Public audit** link to check matched Stellar Testnet receipts and rehearsal milestones.
+4. Open `/status` after the first scheduled tick. Follow `/guide` through one workspace round, then open the circle’s **Public audit** link in another browser session to check the matched Testnet receipts.
 
 Run `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test`, and `npm.cmd run build` to verify changes.
 

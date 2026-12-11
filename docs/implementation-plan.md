@@ -13,6 +13,8 @@
 
 The current Gaian check reaches the sandbox and decodes the sample VietQR. Vietnam market approval is still `NOT_STARTED` for the configured user. Fystack Stellar signing and a connected sandbox payout remain to be verified. These checks gate settlement. The public website, GitHub workspace walkthrough and Testnet contribution work can proceed independently.
 
+The first website pass ships the public landing, walkthrough, and security pages, plus a responsive workspace backed by the existing Supabase membership data. The dashboard shows the testnet round and settlement status. The wallet connection and hosted three-account walkthrough remain separate release checks.
+
 Updated 11 December 2026. Internal submission target 18 December. The public event lists 20 December as the submission deadline and 21–29 December for judging. The builder confirmed registration. Check the track-specific submission form and exact cutoff in Stellar Passport. [Rise In event schedule and eligibility](https://www.risein.com/programs/build-your-bridge-hackathon)
 
 ## Hackathon submission plan

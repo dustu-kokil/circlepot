@@ -1,11 +1,12 @@
 import Link from "next/link";
-import { Orbit } from "lucide-react";
+import Image from "next/image";
+import logo from "../../assets/logo.png";
 
 export function AppBrand() {
   return (
     <Link className="brand" href="/" aria-label="CirclePot home">
-      <span className="brand-mark"><Orbit size={22} aria-hidden /></span>
-      <span>Circle<span className="brand-accent">Pot</span></span>
+      <span className="brand-mark" aria-hidden="true"><Image src={logo} width={32} height={32} alt="" /></span>
+      <span>circlepot<span className="brand-accent">.</span></span>
     </Link>
   );
 }

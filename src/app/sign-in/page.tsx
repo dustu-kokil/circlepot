@@ -19,7 +19,7 @@ export default async function SignInPage({ searchParams }: {
 
   return (
     <main className="standalone auth-page">
-      <div className="standalone-bar"><AppBrand /><Link className="button button-secondary" href="/"><ArrowLeft size={16} /> Local demo</Link></div>
+      <div className="standalone-bar"><AppBrand /><Link className="button button-secondary" href="/"><ArrowLeft size={16} /> Home</Link></div>
       <div className="standalone-heading">
         <h1>Sign in to CirclePot</h1>
         <p>{next.includes("/join?") ? "Sign in to accept your circle invitation." : "Create a savings circle or join one you’ve been invited to."}</p>
@@ -35,7 +35,7 @@ export default async function SignInPage({ searchParams }: {
           <>
             <h2>Workspace setup required</h2>
             <p className="workspace-description">Configure Supabase Auth and Postgres to create or join a circle.</p>
-            <Link className="button button-primary" href="/">Open the local demo <ArrowRight size={16} /></Link>
+            <Link className="button button-primary" href="/guide">Open the walkthrough <ArrowRight size={16} /></Link>
           </>
         )}
       </section>

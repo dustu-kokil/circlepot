@@ -20,7 +20,7 @@ export default async function ProofPage() {
 
   return (
     <main className="standalone">
-      <div className="standalone-bar"><AppBrand /><Link className="button button-secondary" href="/"><ArrowLeft size={16} /> Dashboard</Link></div>
+      <div className="standalone-bar"><AppBrand /><Link className="button button-secondary" href="/"><ArrowLeft size={16} /> Home</Link></div>
       <div className="standalone-heading">
         <span className="badge badge-status">Stellar Testnet</span>
         <h1>On-chain approval proof</h1>
