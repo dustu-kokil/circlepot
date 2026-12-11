@@ -15,6 +15,7 @@
     "test": "node --test tests/*.test.ts",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.ts",
     "workspace:check": "node --env-file-if-exists=.env.local scripts/workspace-check.ts",
+    "release:smoke": "node scripts/release-smoke.ts",
     "testnet:probe": "node --env-file-if-exists=.env.local scripts/testnet.ts probe",
     "testnet:attach": "node --env-file-if-exists=.env.local scripts/testnet.ts attach",
     "testnet:tick": "node --env-file-if-exists=.env.local scripts/testnet.ts tick",

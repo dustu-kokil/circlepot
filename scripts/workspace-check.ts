@@ -27,7 +27,8 @@ async function checkDatabase(label: string, connection: string | undefined, expe
     client = postgres(connection, { max: 1, prepare: false, connect_timeout: 6 });
     const [state] = await client<{ auth_schema: boolean; release_schema: boolean }[]>`
       select to_regclass('auth.users') is not null as auth_schema,
-             to_regclass('circlepot.runtime_checks') is not null as release_schema
+             (to_regclass('circlepot.runtime_checks') is not null and
+              to_regclass('circlepot.runtime_check_hours') is not null) as release_schema
     `;
     if (!state.auth_schema) return { label, passed: false, detail: "Supabase auth schema unavailable" };
     if (requireMigration && !state.release_schema) return { label, passed: false, detail: "CirclePot migrations still need applying" };
@@ -74,7 +75,7 @@ try {
   // Keep misconfigured origins out of diagnostic output.
 }
 const results = await Promise.all([
-  checkDatabase("Migration database", process.env.DATABASE_MIGRATION_URL, expectedProject, false),
+  checkDatabase("Migration database", process.env.DATABASE_MIGRATION_URL, expectedProject, process.argv.includes("--after-migrate")),
   checkDatabase("Runtime database", process.env.DATABASE_URL, expectedProject, process.argv.includes("--after-migrate")),
   checkAuth(base, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY),
 ]);

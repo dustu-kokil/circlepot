@@ -2,6 +2,7 @@
 /contracts/circle-registry/target/
 /contracts/circle-registry/test_snapshots/
 /.next/
+/.vercel/
 /.circlepot/
 /.npm-cache/
 /next-env.d.ts
