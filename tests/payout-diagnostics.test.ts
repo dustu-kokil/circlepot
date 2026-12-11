@@ -109,12 +109,13 @@ test("Gaian sample parsing uses the signed sandbox endpoint without a user and r
 
 test("Gaian stops before quoting when the sandbox user is missing or Vietnam access is unapproved", async () => {
   let exists = false;
+  let kycStatus = "NOT_STARTED";
   let status = "NOT_STARTED";
   const requests: string[] = [];
   const fetcher: typeof fetch = async (input) => {
     const { pathname } = new URL(String(input));
     requests.push(pathname);
-    if (pathname === userPath) return exists ? Response.json({ data: { id: gaianCredentials.userId } })
+    if (pathname === userPath) return exists ? Response.json({ data: { id: gaianCredentials.userId, kycStatus } })
       : Response.json({ message: "private user information" }, { status: 404 });
     if (pathname === `${userPath}/markets`) return Response.json({ data: { markets: { VN: { status } } } });
     return Response.json({ error: { message: "private route information" } }, { status: 403 });
@@ -123,6 +124,9 @@ test("Gaian stops before quoting when the sandbox user is missing or Vietnam acc
   assert.deepEqual(requests.splice(0), [userPath]);
   exists = true;
   await assert.rejects(verifySandboxQuote(gaianCredentials, quoteRequest, fetcher), /Vietnam market is NOT_STARTED/);
+  assert.deepEqual(requests.splice(0), [userPath, `${userPath}/markets`]);
+  kycStatus = "approved";
+  await assert.rejects(verifySandboxQuote(gaianCredentials, quoteRequest, fetcher), /Ask Gaian to review this sandbox user's Vietnam market access/);
   assert.deepEqual(requests.splice(0), [userPath, `${userPath}/markets`]);
   status = "APPROVED";
   await assert.rejects(verifySandboxQuote(gaianCredentials, quoteRequest, fetcher), /Vietnam QR route for Stellar chain 148/);

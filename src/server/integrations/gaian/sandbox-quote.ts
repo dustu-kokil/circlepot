@@ -11,6 +11,7 @@ const vnMarket = z.object({
   status: z.enum(["APPROVED", "NOT_STARTED", "PENDING", "REJECTED"]),
   action: z.string().nullish(),
 });
+const identityStatus = z.enum(["APPROVED", "VERIFIED", "NOT_STARTED", "PENDING", "REJECTED"]);
 const sandboxQuote = z.object({
   success: z.literal(true),
   data: z.object({
@@ -63,18 +64,25 @@ async function getVietnamMarket(client: GaianClient, userId: string) {
   }
   const market = vnMarket.safeParse(result.data?.markets[country]);
   if (!market.success) throw new Error("Gaian sandbox did not return a recognized Vietnam market status.");
-  return { status: market.data.status, contactSupport: market.data.action === "contact_support" };
+  const identity = identityStatus.safeParse(typeof user.data.kycStatus === "string" ? user.data.kycStatus.toUpperCase() : undefined);
+  return {
+    status: market.data.status,
+    identity: identity.success ? identity.data : "UNKNOWN" as const,
+    contactSupport: market.data.action === "contact_support",
+  };
 }
 
 export function getSandboxVietnamMarket(credentials: SandboxKeys & { userId: string }, fetcher: typeof fetch = fetch) {
   return getVietnamMarket(sandboxClient(credentials, fetcher), credentials.userId);
 }
 
-export function sandboxMarketBlock({ status, contactSupport }: Awaited<ReturnType<typeof getSandboxVietnamMarket>>) {
+export function sandboxMarketBlock({ status, identity, contactSupport }: Awaited<ReturnType<typeof getSandboxVietnamMarket>>) {
   if (status === "APPROVED") return null;
-  const next = contactSupport || status === "REJECTED" ? "Ask Gaian to review this sandbox user's Vietnam market access."
+  const identityApproved = identity === "APPROVED" || identity === "VERIFIED";
+  const next = contactSupport || status === "REJECTED" || (status === "NOT_STARTED" && identityApproved)
+    ? "Ask Gaian to review this sandbox user's Vietnam market access."
     : status === "PENDING" ? "Wait for Vietnam sandbox verification to finish."
-      : "Use a Gaian-provided approved sandbox user or complete Gaian's designated sandbox verification.";
+      : "Ask Gaian for a Vietnam-approved sandbox user or instructions for its hosted sandbox KYC flow.";
   return `Gaian sandbox Vietnam market is ${status}. ${next}`;
 }
 
