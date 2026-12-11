@@ -8,3 +8,7 @@
 /*.tsbuildinfo
 /.env*
 !/.env.example
+skills-lock.json
+.devin
+.agents
+.hermes

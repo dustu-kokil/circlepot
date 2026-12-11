@@ -1,13 +1,15 @@
-import { ArrowLeft, ArrowRight, Github } from "lucide-react";
+import { ArrowLeft, ArrowRight, CircleAlert, Github } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AppBrand } from "@/components/app-brand";
+import { CircleFlowArt } from "@/components/circle-flow-art";
 import { workspaceConfigured } from "@/server/auth/config";
 import { workspaceReturnPath } from "@/server/auth/return-path";
 import { currentUserId } from "@/server/auth/session";
 import { signInWithGitHub } from "./actions";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Sign in · CirclePot" };
 
 export default async function SignInPage({ searchParams }: {
   searchParams: Promise<{ next?: string; error?: string }>;
@@ -18,27 +20,36 @@ export default async function SignInPage({ searchParams }: {
   if (configured && !query.error && await currentUserId()) redirect(next);
 
   return (
-    <main className="standalone auth-page">
-      <div className="standalone-bar"><AppBrand /><Link className="button button-secondary" href="/"><ArrowLeft size={16} /> Local demo</Link></div>
-      <div className="standalone-heading">
-        <h1>Sign in to CirclePot</h1>
-        <p>{next.includes("/join?") ? "Sign in to accept your circle invitation." : "Create a savings circle or join one you’ve been invited to."}</p>
-      </div>
-      <section className="card">
-        {query.error && <p className="notice notice-error" role="alert">GitHub sign-in didn’t complete. Try again.</p>}
-        {configured ? (
-          <form action={signInWithGitHub}>
-            <input type="hidden" name="next" value={next} />
-            <button className="button button-primary full-width" type="submit"><Github size={17} /> Continue with GitHub</button>
-          </form>
-        ) : (
-          <>
-            <h2>Workspace setup required</h2>
-            <p className="workspace-description">Configure Supabase Auth and Postgres to create or join a circle.</p>
-            <Link className="button button-primary" href="/">Open the local demo <ArrowRight size={16} /></Link>
-          </>
-        )}
-      </section>
-    </main>
+    <div className="public-site sign-in-site">
+      <header className="site-boundary sign-in-header">
+        <AppBrand />
+        <Link className="site-button site-button-outline" href="/"><ArrowLeft size={16} /> Home</Link>
+      </header>
+      <main className="site-boundary sign-in-layout">
+        <section className="sign-in-panel" aria-labelledby="sign-in-title">
+          <p className="site-network"><span /> Stellar Testnet</p>
+          <h1 id="sign-in-title">Sign in to CirclePot</h1>
+          <p className="sign-in-description">{next.includes("/join?") ? "Continue with GitHub to accept your circle invitation." : "Create a savings circle or join one you’ve been invited to."}</p>
+          {configured ? (
+            <form className="sign-in-form" action={signInWithGitHub}>
+              {query.error && <p className="sign-in-error" role="alert"><CircleAlert size={17} aria-hidden="true" /> <span>GitHub sign-in didn’t complete. Try again.</span></p>}
+              <input type="hidden" name="next" value={next} />
+              <button className="site-button site-button-ink" type="submit"><Github size={19} aria-hidden="true" /> Continue with GitHub</button>
+            </form>
+          ) : (
+            <div className="sign-in-setup">
+              <h2>Workspace setup required</h2>
+              <p>Configure Supabase Auth and Postgres to create or join a circle.</p>
+              <Link className="site-button site-button-ink" href="/guide">Open the walkthrough <ArrowRight size={16} /></Link>
+            </div>
+          )}
+          <nav className="sign-in-help" aria-label="Sign-in help">
+            {configured && <Link href="/guide">First time here?</Link>}
+            <Link href="/status">System status</Link>
+          </nav>
+        </section>
+        <CircleFlowArt />
+      </main>
+    </div>
   );
 }

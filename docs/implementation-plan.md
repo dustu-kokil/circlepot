@@ -1,5 +1,20 @@
 # Implementation plan
 
+## Website and production-readiness plan
+
+| Phase | Deliverables | Exit checks |
+| --- | --- | --- |
+| 1. Contributor checks | Split web quality, web tests and build, and Soroban validation into independent GitHub workflows. | All three checks appear on a review branch. Fork pull requests can run with read-only access and no provider credentials. |
+| 2. Brand and public website | Use the supplied logo and font reference to design a public landing page, workspace dashboard, and security page. Use pixel-inspired illustration and limited motion on the landing page. Put the GitHub sign-in action and product walkthrough where a first-time user can find them. | Review desktop and narrow mobile layouts, keyboard navigation, touch targets, text contrast, and reduced-motion behavior before implementation. |
+| 3. Dashboard and walkthrough | Make `/` the public landing page and `/circles` the authenticated workspace. Guide an organizer through creating a circle, sharing an invite, and funding a first round. Guide members through joining, connecting a wallet, and contributing. Read checklist progress from actual workspace and ledger state. Show the audit and contract proof as separate public routes. | Three separate GitHub accounts can complete the walkthrough. Reloads and mobile sessions reflect durable progress. A first-time user can tell which action is available and why a step is waiting. |
+| 4. Wallet and Testnet activity | Evaluate Stellar Wallets Kit. Add a wallet selector and verify each supported wallet's ability to sign on Testnet. Validate WalletConnect on a phone and add it once the project is configured and a compatible signing flow is verified. Keep GitHub as the workspace identity. Bind each verified public wallet to its member slot. Reuse Horizon reconciliation for contributions and wire votes to the matching on-chain proposal. | Verify a desktop wallet and a mobile wallet. Cover disconnect, network mismatch, user rejection, duplicate payment tracking, and two distinct wallet votes. Confirm contribution and approval receipts in the public audit. [Stellar Wallets Kit](https://stellarwalletskit.dev/) |
+| 5. Settlement | Test Gaian quoting with an approved sandbox user and validate Fystack signing for the exact Stellar envelope. Connect settlement to the funded round and its on-chain quorum. Retire the sample payout controls from the normal workspace. | Produce one completed sandbox order with a linked Testnet debit. Replaying a worker run leaves both unique. An ambiguous response stops the flow for reconciliation. |
+| 6. Hosted release | Confirm the target environment, configure build and deployment checks for that host, and publish the security page with the actual signing, custody, and data handling model. Verify the hosted app before enabling additional money movement. | The hosted walkthrough, proof and audit work from a fresh desktop and mobile session. Deployment credentials are scoped to the release environment and remain outside pull-request workflows. |
+
+The current Gaian check reaches the sandbox and decodes the sample VietQR. Vietnam market approval is still `NOT_STARTED` for the configured user. Fystack Stellar signing and a connected sandbox payout remain to be verified. These checks gate settlement. The public website, GitHub workspace walkthrough and Testnet contribution work can proceed independently.
+
+The first website pass ships the public landing, walkthrough, and security pages, plus a responsive workspace backed by the existing Supabase membership data. The dashboard shows the testnet round and settlement status. The wallet connection and hosted three-account walkthrough remain separate release checks.
+
 Updated 11 December 2026. Internal submission target 18 December. The public event lists 20 December as the submission deadline and 21–29 December for judging. The builder confirmed registration. Check the track-specific submission form and exact cutoff in Stellar Passport. [Rise In event schedule and eligibility](https://www.risein.com/programs/build-your-bridge-hackathon)
 
 ## Hackathon submission plan

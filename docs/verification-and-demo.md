@@ -30,7 +30,7 @@ The demonstration terms hash is SHA-256 of the UTF-8 JSON array `["circlepot-tes
 | T07 | P06 | Stop after order placement, after signing, and after submit. Restart using the stored identifiers. A timed-out order create with unknown outcome enters reconciliation. A timed-out submit reconciles the original transaction hash before any replacement. |
 | T08 | P06 | Confirm on Stellar then force a failed or unresolved Gaian outcome. Keep the round in reconciliation and block further debit. Advance only after confirmed provider completion, or follow the verified recovery path. |
 | T09 | P06, P07 | Invalid or duplicate webhooks never change state twice. Out-of-order status messages cause reconciliation and leave verified terminal evidence intact. |
-| T10 | P06, P07 | Play the seeded demo while live provider credentials are absent. Simulation labels appear on the circle, tracker, status, and audit. Placeholder transactions and fabricated order IDs are absent from live evidence links. |
+| T10 | P06, P07 | Open the landing page, walkthrough, and security page with no session. Confirm that the workspace requests GitHub sign-in and that a funded circle shows its settlement status. Public receipt links use confirmed transaction IDs. |
 | T11 | P07 | Public audit and health never expose bank QR data, names from payout providers, invite tokens, session details, or secrets. Private routes enforce circle membership. |
 | T12 | Deployment | An authorized tick runs from Supabase Cron. Reject unauthenticated requests. Check timeouts, stale status, lease expiry and recovery, and repeat on the stable demo deployment. |
 
@@ -39,7 +39,7 @@ The demonstration terms hash is SHA-256 of the UTF-8 JSON array `["circlepot-tes
 - **Unit.** The Node test runner covers grace and calendar rules, payout state transitions, quorum math, quote bounds, and declared provider error classes.
 - **Postgres integration.** Run migrations on a disposable database and exercise parallel votes, concurrent jobs, ledger deduplication, and transactional outbox writes. Check that claimed jobs recover when a lease expires.
 - **Adapter contracts.** Use redacted provider fixtures for normal and failure responses. Run the real sandbox probes on demand with dedicated test accounts. Save the date, environment, and evidence references.
-- **End to end.** Start clean with three test users, create and join the circle, contribute 20 test USDC each, vote twice, and inspect completion plus the public audit. Run once in fixtures and once in the chosen provider mode when available. Test at mobile width and desktop.
+- **End to end.** Start clean with three test users. Use `/guide` to create and join the circle, send 20 test USDC each, and inspect the matched public audit. Verify the separate two-wallet approval at `/proof`. Exercise a connected provider settlement when its signing and quote checks pass. Test at mobile width and desktop.
 
 ## Two-minute demo
 
@@ -48,20 +48,18 @@ The demonstration terms hash is SHA-256 of the UTF-8 JSON array `["circlepot-tes
 | 0:00 | A short explanation of rotating savings circles and the organizer trust problem |
 | 0:15 | A three-person circle with 20 test USDC per person and two required approvals |
 | 0:35 | The testnet wallet and three matched contributions, with at least one visible receipt |
-| 0:55 | The locked destination summary and two separate member approvals |
-| 1:15 | The payout tracker with actual signing, Stellar, and Gaian evidence for the selected mode |
-| 1:40 | The public audit and explicit live testnet, sandbox, or simulated labels |
+| 0:55 | The Testnet contract, proposal hash, and two wallet-signed approval transactions at `/proof` |
+| 1:15 | The funded round and its settlement status, or the provider outcome after a sandbox payout completes |
+| 1:40 | The circle’s public audit, with one contribution receipt opened independently |
 | 1:55 | One sentence on Stellar, Fystack and Gaian’s verified roles in this build |
 
-Keep a seeded demo with the same headcount and threshold. If quota, account status, or a testnet reset affects the live session, use the recording and any still-valid receipts. Public claims should match the evidence, especially custody quorum, app versus provider approvals, and the difference between sandbox completion and a bank deposit.
+If quota, account status, or a Testnet reset affects the live session, use a recording of a verified round and any still-valid receipts. State the current settlement status and the scope of the separate approval proof.
 
 ## Release candidate
 
-Use the [hosted demo setup](../README.md#deploy-the-release-candidate) for a credentials-free member walkthrough backed by Postgres. The simulation, private workspace, public Testnet audit, and operational status have distinct labels. A browsable Testnet receipt requires a matched on-chain contribution. Rehearsal events describe the approval outcome and carry no settlement reference.
+Use the [hosted setup](../README.md#deploy-the-release-candidate) for the public landing page, the guide, and the GitHub-authenticated Postgres workspace. Verify a matched contribution receipt and the separate Soroban approval demonstration in a fresh browser session.
 
-For the recorded fallback, use the existing three-member simulation. Show the first round starting with An’s payment, record Linh and Minh’s payments, approve from both member profiles, run the simulated payout as An, and open the public audit and system status. Keep the Simulation label visible in the video.
-
-**Submission pitch.** CirclePot brings rotating savings circles to Stellar Testnet. Members can verify contributions through ledger receipts and review a shared audit trail. A payout rehearsal shows how member approvals gate the next step. The demo illustrates the intended custody and local payout integrations while sandbox signing and settlement are being verified.
+**Submission pitch.** CirclePot brings rotating savings circles to Stellar Testnet. Groups can agree on terms, invite members, and match test USDC contributions to a shared audit. The published Soroban proof shows how two registered wallets can approve a single set of round terms.
 
 ## Release and submission
 

@@ -1,9 +1,8 @@
-import { ArrowUpRight, Check, Calendar, ListChecks, Users } from "lucide-react";
+import { ArrowUpRight, Check, Calendar, ListChecks, ShieldCheck, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CircleOrganizerActions } from "@/components/circle-forms";
 import { ContributionPanel } from "@/components/contribution-panel";
-import { PayoutRehearsal } from "@/components/payout-rehearsal";
 import { formatUsdc } from "@/lib/stellar-amount";
 import { requirePageUser } from "@/server/auth/session";
 import { circleService } from "@/server/db/circles";
@@ -67,7 +66,13 @@ export default async function CirclePage({ params }: { params: Promise<{ id: str
           {circle.isOrganizer && circle.status === "FORMING" && <CircleOrganizerActions circleId={id} isFull={isFull} />}
         </section>
         {["PROVISIONING", "ACTIVE"].includes(circle.status) && <ContributionPanel ledger={circle.ledger} />}
-        {circle.ledger.round?.status === "FUNDED" && <PayoutRehearsal proposal={circle.payout} />}
+        {circle.ledger.round?.status === "FUNDED" && (
+          <section className="card" aria-labelledby="settlement-title">
+            <div className="section-heading"><span className="tile-icon"><ShieldCheck size={19} /></span><h2 id="settlement-title">Settlement pending</h2></div>
+            <p className="workspace-description">The round is funded with test USDC. Settlement will be available after the sandbox payout route and custody signer are verified.</p>
+            <Link className="site-text-link" href="/status">View integration status <ArrowUpRight size={15} /></Link>
+          </section>
+        )}
         <section className="card" aria-labelledby="circle-members-title">
           <div className="section-heading"><span className="tile-icon"><Users size={19} /></span><div><h2 id="circle-members-title">Members</h2><p>{circle.members.length} of {circle.memberCount} joined · Listed in payout order</p></div></div>
           <ol className="member-list">

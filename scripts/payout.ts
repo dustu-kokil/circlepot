@@ -20,7 +20,9 @@ try {
     if (!userId) throw new Error("Set GAIAN_USER_ID to an approved user from this Gaian sandbox tenant to test quoting.");
     const credentials = { apiKey, secretKey, userId };
     if (command === "check") {
-      const blocked = sandboxMarketBlock(await getSandboxVietnamMarket(credentials));
+      const market = await getSandboxVietnamMarket(credentials);
+      console.log(`Gaian sandbox identity KYC is ${market.identity}.`);
+      const blocked = sandboxMarketBlock(market);
       if (blocked) throw new Error(blocked);
       console.log("PASS Gaian sandbox Vietnam market is APPROVED. Run payout:quote to verify Stellar routing.");
     } else {

@@ -5,6 +5,7 @@
     { "idx": 0, "version": "7", "when": 1796860800000, "tag": "0000_circles", "breakpoints": true },
     { "idx": 1, "version": "7", "when": 1796860801000, "tag": "0001_testnet_rounds", "breakpoints": true },
     { "idx": 2, "version": "7", "when": 1796860802000, "tag": "0002_payout_rehearsal", "breakpoints": true },
-    { "idx": 3, "version": "7", "when": 1796860803000, "tag": "0003_release", "breakpoints": true }
+    { "idx": 3, "version": "7", "when": 1796860803000, "tag": "0003_release", "breakpoints": true },
+    { "idx": 4, "version": "7", "when": 1796860804000, "tag": "0004_status_history", "breakpoints": true }
   ]
 }

@@ -1,0 +1,27 @@
+name: Stellar Contracts
+
+on:
+  pull_request:
+  merge_group:
+    types: [checks_requested]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    name: Soroban tests and WASM build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RUSTUP_TOOLCHAIN: "1.94.0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.94.0 --profile minimal --target wasm32v1-none
+      - run: cargo test --locked --manifest-path contracts/circle-registry/Cargo.toml
+      - run: cargo build --locked --release --target wasm32v1-none --manifest-path contracts/circle-registry/Cargo.toml
