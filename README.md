@@ -29,7 +29,7 @@ The demo saves each browser session to local SQLite under `.circlepot/`. All pay
 
 ## Run the Phase 2 workspace
 
-1. Create a Supabase development project and enable GitHub sign-in. In the GitHub OAuth app, use the provider callback URL displayed by Supabase. In Supabase Auth’s redirect allowlist, add `http://127.0.0.1:3000/auth/callback`. [Supabase GitHub setup](https://supabase.com/docs/guides/auth/social-sign-in/auth-github)
+1. Create a Supabase development project and follow the [GitHub sign-in setup](docs/integrations.md#enable-github-sign-in-in-supabase). GitHub redirects to the Supabase provider callback. Supabase redirects back to the app callback, which must be in the project's redirect allowlist.
 2. Copy `.env.example` to `.env.local`. Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and both database URLs from the same project. Use transaction pooling for `DATABASE_URL` and a direct or session-mode connection for `DATABASE_MIGRATION_URL`. Set `APP_BASE_URL` to the exact origin you will open. [Supabase database connections](https://supabase.com/docs/guides/database/connecting-to-postgres)
 3. Run `npm.cmd run db:migrate`, then `npm.cmd run workspace:check -- --after-migrate`. Once database and OAuth checks pass, run `npm.cmd run dev`, open [My circles](http://127.0.0.1:3000/circles), and sign in. Create a circle, copy the invite, and join with other GitHub accounts in separate browser sessions.
 4. As the organizer, start once all slots are filled. The terms and confirmed demo destinations lock, and Postgres queues a wallet setup job for Phase 3.
@@ -65,7 +65,7 @@ The operator command accepts a public address and an external wallet reference. 
 
 Apply the migrations and fund a Phase 3 testnet round. Run `npm.cmd run testnet:tick` to prepare the proposal, then approve or reject it from separate member accounts on the circle page. The next tick after quorum records that sandbox settlement is unavailable. The round stays funded and the displayed VND values use a sample quote.
 
-The [Phase 4 diagnostics](docs/integrations.md#phase-4-payout-rehearsal-and-diagnostics) explain how to test a Gaian sandbox quote and validate Stellar XDR before a future signing integration.
+Run `npm.cmd run payout:check` to verify Gaian's sample sandbox QR and the configured user's Vietnam approval. After both checks pass, use the [Phase 4 diagnostics](docs/integrations.md#phase-4-payout-rehearsal-and-diagnostics) to test a sandbox quote and validate Stellar XDR before a future signing integration.
 
 ## Deploy the release candidate
 

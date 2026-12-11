@@ -1,6 +1,6 @@
 # Integration runbook
 
-Updated 10 December 2026. This runbook covers testnet and sandbox only. Record each probe result as `PASS`, `FAIL`, or `BLOCKED` with the date, adapter version, environment, observed result, and redacted evidence.
+Updated 11 December 2026. This runbook covers testnet and sandbox only. Record each probe result as `PASS`, `FAIL`, or `BLOCKED` with the date, adapter version, environment, observed result, and redacted evidence.
 
 ## Current evidence and probe gates
 
@@ -14,6 +14,14 @@ Updated 10 December 2026. This runbook covers testnet and sandbox only. Record e
 | U5 | The docs expose Gaian prefunded orders and QR parsing. | Confirm sandbox tenant onboarding, credentials, fee model, request amount units, beneficiary data, and any prefund entitlement or test credit. Confirm Fystack sandbox API access and limits in the same pass. | Tenant settings and pricing unverified. [Gaian documentation](https://developer.gaian.network/v2/introduction) · [Gaian SDK](https://github.com/Gaian-Network/gaian-nodejs) · [Fystack quickstart](https://docs.fystack.io/quickstart) |
 
 U0 proves ledger access. U2 can run in parallel with Gaian QR parsing and quote setup. A full U1 result depends on a valid testnet payer and signing path. Capture an order’s shape with an isolated diagnostic payer if needed. Hosted CirclePot payout mode requires evidence using the actual custody wallet.
+
+## Enable GitHub sign-in in Supabase
+
+1. In the Supabase project, open **Authentication → Sign In / Providers → GitHub**. Copy the provider callback. It normally ends in `.supabase.co/auth/v1/callback`.
+2. Create a GitHub **OAuth App** named `CirclePot`. Use the exact `APP_BASE_URL` for the homepage. Paste the Supabase provider callback in **Authorization callback URL**. Generate a client secret. [Create a GitHub OAuth App](https://github.com/settings/applications/new)
+3. In Supabase's GitHub provider settings, enable GitHub and paste the GitHub client ID and secret. Save the provider settings. Keep the GitHub secret in Supabase Auth. [Supabase GitHub provider setup](https://supabase.com/docs/guides/auth/social-sign-in/auth-github)
+4. In Supabase **Authentication → URL Configuration**, add `http://127.0.0.1:3000/auth/callback` to **Redirect URLs** for the default local `APP_BASE_URL`. If the origin changes or the app is hosted, add the exact app origin followed by `/auth/callback`. Keep the GitHub OAuth app callback pointed at Supabase. [Supabase redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls)
+5. Run `npm.cmd run workspace:check -- --after-migrate`, then open `/circles` on the configured origin and sign in. A successful preflight confirms that the provider is enabled and reports the expected app callback. The browser walkthrough verifies the OAuth redirect and session.
 
 ## Phase 3 wallet and contribution setup
 
@@ -31,7 +39,8 @@ Phase 3 uses an operator-attached wallet. Its public address and asset are verif
 
 Every funded round queues a payout rehearsal under a stable round key. The migration also queues preparation for rounds already funded. Members vote on an immutable sample proposal. The quorum queues a readiness check that records `SETTLEMENT_DISABLED` and leaves the round funded. Rehearsal votes authorize the rehearsal only. Future provider-backed settlement requires its own proposal and approvals.
 
-- **Gaian quote.** In a configured sandbox, run `npm.cmd run payout:quote -- $payer 250000 20`. The inputs are the Stellar Testnet payer’s public address, the requested whole VND amount, and the maximum USDC debit. The diagnostic uses Gaian’s sample VietQR and verifies chain 148, currencies, exact amount, debit ceiling, and expiry. Its output excludes beneficiary details and the quote ID. [Gaian quote contract](https://developer.gaian.network/v2/api-reference/payments/quote)
+- **Gaian sandbox readiness.** Run `npm.cmd run payout:check`. The first check decodes Gaian's official sample VietQR using the sandbox key and secret. The second checks that `GAIAN_USER_ID` exists under those keys and that Vietnam is `APPROVED`. A successful QR result only proves the decode path. [Gaian sample QR](https://developer.gaian.network/v2/introduction#sandbox-test-data) · [Gaian market access](https://developer.gaian.network/guides/kyc-status)
+- **Gaian quote.** After readiness passes, run `npm.cmd run payout:quote -- $payer 250000 20`. The inputs are the Stellar Testnet payer’s public address, the requested whole VND amount, and the maximum USDC debit. The diagnostic uses Gaian’s sample VietQR and verifies chain 148, currencies, exact amount, debit ceiling, and expiry. Its output excludes beneficiary details and the quote ID. [Gaian quote contract](https://developer.gaian.network/v2/api-reference/payments/quote)
 - **Stellar envelope.** Run `npm.cmd run payout:inspect -- $privateFixturePath` with a private JSON file. Include `unsignedXdr`, `payer`, `destination`, `issuer`, `orderAmount` and `approvedCap` as decimal USDC strings, `memo`, `nextSequence` as a decimal string, `maxFeeStroops` as a positive integer, and `orderExpiresAt` as an ISO timestamp. Supply expected fields from trusted order and wallet records. Optionally include a `signedXdr` returned by the custodian. The diagnostic prints the testnet transaction hash and whether it verified the payer’s signature. [Gaian order and Stellar envelope contract](https://developer.gaian.network/v2/api-reference/payments/place-order)
 
 The Phase 4 diagnostic accepts a single direct USDC payment with the order memo and a finite time window. Hosted Fystack signing, submission, and Gaian settlement reconciliation remain pending credentialed verification.
@@ -50,7 +59,7 @@ The reference wallet is a private local testnet option. Its Go backend and mpciu
 
 ## Gaian adapter
 
-1. Use the v2 sandbox base URL `https://sandbox.gaian.network` and the signed SDK calls. Confirm onboarding and any payer binding using the tenant’s approved sandbox user. Use the provider’s VietQR sample. Call `parseQr` to build a masked destination summary. Confirm what beneficiary information the sandbox returns and label partial previews. [Gaian introduction](https://developer.gaian.network/v2/introduction) · [Parse QR](https://developer.gaian.network/v2/api-reference/payments/parse-qr)
+1. Use the v2 sandbox base URL `https://sandbox.gaian.network` and the signed SDK calls. Use the provider's VietQR sample. `parseQr` works without an end-user ID. Quotes require a user under the same sandbox tenant with Vietnam market access. If that user is missing or unapproved, ask Gaian for an approved Vietnam sandbox test user or its designated test verification flow. If an approved user still gets `FORBIDDEN`, ask Gaian to confirm that the tenant can quote VietQR payouts on Stellar chain `148`. [Gaian introduction](https://developer.gaian.network/v2/introduction) · [Country and verification requirements](https://developer.gaian.network/v2/supported-countries)
 2. Request a quote with `chainId: 148`, settlement currency `USDC`, and `fromAddress` equal to the pot’s Stellar account. Record request amount semantics and the returned settlement fields before building the pot-to-quote calculation. Use exact amounts for validation and require gross settlement debit at or below the pot. If a compatible quote cannot be obtained within that budget, hold for review. The documented quote lifetime is 120 seconds. [Gaian quote](https://developer.gaian.network/v2/api-reference/payments/quote)
 3. Place the order, keep its independent `expiresAt`, and retain its memo exactly. Validate the unsigned XDR against the locked terms, the decoded order, and the configured test asset. Probe how the order is queried after a timed-out create call. Use an explicit supported idempotency mechanism only if the probe confirms it. [Gaian place order](https://developer.gaian.network/v2/api-reference/payments/place-order)
 4. Sign with the verified custody adapter. Submit through Horizon where CirclePot owns broadcast, confirm by the expected hash, call Gaian verify with that hash, then obtain order status. Record provider response codes and final outcome without storing private payout details in logs. [Gaian Node SDK](https://github.com/Gaian-Network/gaian-nodejs)

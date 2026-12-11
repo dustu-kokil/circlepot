@@ -18,6 +18,7 @@
     "testnet:probe": "node --env-file-if-exists=.env.local scripts/testnet.ts probe",
     "testnet:attach": "node --env-file-if-exists=.env.local scripts/testnet.ts attach",
     "testnet:tick": "node --env-file-if-exists=.env.local scripts/testnet.ts tick",
+    "payout:check": "node --env-file-if-exists=.env.local scripts/payout.ts check",
     "payout:quote": "node --env-file-if-exists=.env.local scripts/payout.ts quote",
     "payout:inspect": "node --env-file-if-exists=.env.local scripts/payout.ts inspect",
     "scheduler:configure": "node --env-file-if-exists=.env.local scripts/scheduler.ts",

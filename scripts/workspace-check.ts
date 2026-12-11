@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import { appOrigin } from "../src/server/auth/config.ts";
 
 type Check = { label: string; passed: boolean; detail: string };
 
@@ -66,10 +67,18 @@ if (supabase) {
   }
 }
 const expectedProject = base ? projectRef(base) : undefined;
+let callback: string | undefined;
+try {
+  callback = `${appOrigin()}/auth/callback`;
+} catch {
+  // Keep misconfigured origins out of diagnostic output.
+}
 const results = await Promise.all([
   checkDatabase("Migration database", process.env.DATABASE_MIGRATION_URL, expectedProject, false),
   checkDatabase("Runtime database", process.env.DATABASE_URL, expectedProject, process.argv.includes("--after-migrate")),
   checkAuth(base, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY),
 ]);
+results.push({ label: "App callback origin", passed: Boolean(callback), detail: callback ?? "set APP_BASE_URL to the exact app origin" });
 for (const { label, passed, detail } of results) console.log(`${passed ? "PASS" : "BLOCKED"} ${label} · ${detail}`);
+if (base && !results[2].passed) console.log(`Copy the provider callback from Supabase into the GitHub OAuth app. Expected callback: ${new URL("/auth/v1/callback", base)}`);
 if (results.some(({ passed }) => !passed)) process.exitCode = 1;
