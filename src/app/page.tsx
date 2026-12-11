@@ -1,5 +1,6 @@
 import { ArrowRight, ArrowUpRight, CircleCheck, Coins, Fingerprint, UsersRound } from "lucide-react";
 import Link from "next/link";
+import { CircleFlowArt } from "@/components/circle-flow-art";
 import { PublicFrame } from "@/components/public-frame";
 
 const steps = [
@@ -21,15 +22,7 @@ export default function HomePage() {
             <Link className="site-button site-button-outline" href="/guide">Take the walkthrough <ArrowRight size={17} /></Link>
           </div>
         </div>
-        <div className="hero-art" aria-hidden="true">
-          <div className="hero-art-grid" />
-          <div className="art-orbit art-orbit-outer" />
-          <div className="art-orbit art-orbit-inner" />
-          <div className="hero-coin hero-coin-back" />
-          <div className="hero-coin hero-coin-face"><span /><span /><span /><span /></div>
-          <i className="hero-art-spark spark-one" /><i className="hero-art-spark spark-two" /><i className="hero-art-spark spark-three" />
-          <span className="hero-art-corner corner-top" /><span className="hero-art-corner corner-bottom" />
-        </div>
+        <CircleFlowArt />
       </section>
       <section className="landing-flow" aria-labelledby="flow-title">
         <div className="landing-section-heading">
