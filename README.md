@@ -72,6 +72,8 @@ Run `npm.cmd run payout:check` to verify Gaian's sample sandbox QR and the confi
 3. Set the same `JOB_TICK_SECRET` on the host and in the local environment alongside `DATABASE_MIGRATION_URL` and `APP_BASE_URL`. With Supabase Cron, Vault and `pg_net` enabled, run `npm.cmd run scheduler:configure`. It places the origin and secret in Vault and schedules the authenticated tick every minute. [Supabase Cron](https://supabase.com/docs/guides/cron/quickstart) · [Supabase Vault](https://supabase.com/docs/guides/database/vault)
 4. Open `/status` after the first scheduled tick. Follow `/guide` through one workspace round, then open the circle’s **Public audit** link in another browser session to check the matched Testnet receipts.
 
+The status page and `/api/status` show the last 24 hourly slots for Horizon and scheduled ticks. A recorded failure marks its entire hour, and gray slots mean no check was recorded. Use the latest state on the service card to check whether the service has recovered.
+
 Run `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test`, and `npm.cmd run build` to verify changes.
 
 GitHub runs three independent checks on pull requests, merge groups, and `main`. In a fresh local checkout, run `npx --no-install next typegen` before type checking.

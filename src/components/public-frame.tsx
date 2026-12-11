@@ -10,6 +10,7 @@ export function PublicFrame({ children }: { children: ReactNode }) {
       <header className="site-header site-boundary">
         <AppBrand />
         <nav className="site-nav" aria-label="Main">
+          <Link href="/#about">About</Link>
           <Link href="/guide">How it works</Link>
           <Link href="/security">Security</Link>
         </nav>

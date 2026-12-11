@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
-import { publicRuntimeStatus } from "@/server/domain/release/status";
+import { publicCheckHistory, publicRuntimeStatus } from "@/server/domain/release/status";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  return NextResponse.json(await publicRuntimeStatus(), { headers: { "Cache-Control": "no-store" } });
+  const [status, history] = await Promise.all([publicRuntimeStatus(), publicCheckHistory()]);
+  return NextResponse.json({ ...status, history }, { headers: { "Cache-Control": "no-store" } });
 }

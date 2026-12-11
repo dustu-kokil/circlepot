@@ -8,6 +8,7 @@ import { demoStorageMode } from "../src/server/db/demo-persistence.ts";
 import { PostgresDemoStore, pruneExpiredDemos } from "../src/server/db/postgres-demo-store.ts";
 import * as schema from "../src/server/db/schema.ts";
 import { recordRuntimeCheck, runObservedTick } from "../src/server/domain/release/observation.ts";
+import { hourlyTimeline } from "../src/server/domain/release/history.ts";
 import { observedState } from "../src/server/domain/release/status.ts";
 
 test("Vercel demo storage requires Postgres and the local default uses SQLite", () => {
@@ -71,7 +72,24 @@ test("hosted demo persists across store instances, expires separately, and recor
     assert.equal(observedState(latest, later).state, "UNAVAILABLE");
     assert.equal(latest.lastSuccessAt?.toISOString(), first.checkedAt.toISOString());
     assert.equal(observedState(latest, new Date(later.getTime() + 181_000)).state, "STALE");
+
+    const recovery = new Date(later.getTime() + 1);
+    await recordRuntimeCheck(db, "STELLAR", "OK", recovery);
+    const hours = await db.select().from(schema.runtimeCheckHours);
+    assert.ok(hours.every(({ service }) => service === "STELLAR"));
+    assert.equal(hourlyTimeline(hours, later).at(-1)?.state, "ERROR");
   } finally {
     await engine.close();
   }
+});
+
+test("hourly status shows failures and passed checks without filling gaps", () => {
+  const now = new Date("2026-12-11T01:47:00Z");
+  const result = hourlyTimeline([
+    { hour: new Date("2026-12-10T23:00:00Z"), hadError: false },
+    { hour: new Date("2026-12-11T01:00:00Z"), hadError: true },
+  ], now);
+  assert.equal(result.length, 24);
+  assert.equal(result[0].hour, "2026-12-10T02:00:00.000Z");
+  assert.deepEqual(result.slice(-3).map(({ state }) => state), ["OK", "UNOBSERVED", "ERROR"]);
 });

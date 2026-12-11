@@ -1,7 +1,9 @@
+import { and, gte, lte } from "drizzle-orm";
 import { workspaceConfigured } from "../../auth/config.ts";
 import { demoStorageMode } from "../../db/demo-persistence.ts";
 import { database } from "../../db/runtime.ts";
-import { runtimeChecks } from "../../db/schema.ts";
+import { runtimeCheckHours, runtimeChecks } from "../../db/schema.ts";
+import { hourlyTimeline } from "./history.ts";
 import { checkFreshness } from "./observation.ts";
 
 type Check = typeof runtimeChecks.$inferSelect;
@@ -40,4 +42,24 @@ export async function publicRuntimeStatus() {
     fystack: { mode: "CUSTODY_VERIFICATION_PENDING" },
     gaian: { mode: "SETTLEMENT_DISABLED" },
   } as const;
+}
+export async function publicCheckHistory(now = new Date()) {
+  const hours = hourlyTimeline([], now);
+  let entries: (typeof runtimeCheckHours.$inferSelect)[] = [];
+  let available = false;
+  if (process.env.DATABASE_URL) {
+    try {
+      entries = await database().select().from(runtimeCheckHours).where(and(
+        gte(runtimeCheckHours.hour, new Date(hours[0].hour)), lte(runtimeCheckHours.hour, new Date(hours[hours.length - 1].hour)),
+      ));
+      available = true;
+    } catch {
+      // The status page can still show the latest checks while history storage is unavailable.
+    }
+  }
+  return {
+    available,
+    stellar: hourlyTimeline(entries.filter(({ service }) => service === "STELLAR"), now),
+    scheduler: hourlyTimeline(entries.filter(({ service }) => service === "SCHEDULED_TICK"), now),
+  };
 }

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, index, integer, jsonb, pgSchema, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, index, integer, jsonb, pgSchema, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import type { DemoState } from "../domain/demo.ts";
 
 const privateSchema = pgSchema("circlepot");
@@ -189,3 +189,9 @@ export const runtimeChecks = privateSchema.table("runtime_checks", {
   checkedAt: clock("checked_at").notNull(),
   lastSuccessAt: clock("last_success_at"),
 });
+
+export const runtimeCheckHours = privateSchema.table("runtime_check_hours", {
+  service: text("service", { enum: ["STELLAR", "SCHEDULED_TICK"] }).notNull(),
+  hour: clock("hour").notNull(),
+  hadError: boolean("had_error").notNull(),
+}, (table) => [primaryKey({ columns: [table.service, table.hour] })]);
