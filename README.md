@@ -75,3 +75,13 @@ Run `npm.cmd run payout:check` to verify Gaian's sample sandbox QR and the confi
 4. Open `/status` after the first scheduled tick. Walk through the simulation, then open its audit in a separate browser session. In the workspace, open the circle’s **Public audit** link to check matched Stellar Testnet receipts and rehearsal milestones.
 
 Run `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test`, and `npm.cmd run build` to verify changes.
+
+GitHub runs three independent checks on pull requests, merge groups, and `main`. In a fresh local checkout, run `npx --no-install next typegen` before type checking.
+
+| Check | What it verifies |
+| --- | --- |
+| Web lint and type check | ESLint and TypeScript with generated Next.js route types |
+| Web tests and production build | The Node test suite and a production Next.js build |
+| Soroban tests and WASM build | The locked Rust test suite and the release WASM build |
+
+Use these job names when configuring required checks in GitHub. If a ruleset still requires the previous `verify` job, replace it after the three checks appear. Deployments follow the host configuration in the [release runbook](#deploy-the-release-candidate). [GitHub required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)

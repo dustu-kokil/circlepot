@@ -1,7 +1,9 @@
-name: Verify CirclePot
+name: Web Tests and Build
 
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
   workflow_dispatch:
@@ -10,7 +12,8 @@ permissions:
   contents: read
 
 jobs:
-  verify:
+  test:
+    name: Web tests and production build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -24,14 +27,5 @@ jobs:
           node-version: "24"
           cache: npm
       - run: npm ci
-      - run: npm run lint
       - run: npm test
       - run: npm run build
-      - run: npm run typecheck
-      - run: rustup toolchain install 1.94.0 --profile minimal --target wasm32v1-none
-      - run: npm run soroban:test
-        env:
-          RUSTUP_TOOLCHAIN: "1.94.0"
-      - run: npm run soroban:build
-        env:
-          RUSTUP_TOOLCHAIN: "1.94.0"
