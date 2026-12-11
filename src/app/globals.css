@@ -147,10 +147,6 @@ h2 { margin: 0; font-size: 1.04rem; font-weight: 730; line-height: 1.3; letter-s
 .standalone { max-width: 780px; margin: auto; padding: 22px clamp(16px, 4vw, 36px) 45px; }
 .standalone-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .standalone-heading { margin: 29px 0 21px; }
-.proof-identifiers { display: grid; gap: 12px; margin: 16px 0; }
-.proof-identifiers dt { color: var(--muted); font-size: .875rem; }
-.proof-identifiers dd { margin: 4px 0 0; overflow-wrap: anywhere; }
-.proof-identifiers a { text-decoration: underline; text-underline-offset: 3px; }
 .status-list { gap: 12px; }
 .status-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 
@@ -350,6 +346,34 @@ h2 { margin: 0; font-size: 1.04rem; font-weight: 730; line-height: 1.3; letter-s
 .site-guide-list p { margin-top: 4px; color: var(--site-muted); }
 .site-page-actions { margin-bottom: 48px; }
 
+.proof-intro { max-width: 940px; padding-bottom: 30px; }
+.proof-intro > p:last-child { max-width: 580px; }
+.proof-summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .94fr); align-items: center; gap: 22px; padding: clamp(15px, 2.8vw, 28px); border-radius: 11px; background: #263a22; color: #fbfff4; }
+.proof-summary-heading { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 13px; }
+.proof-summary-heading h2 { font: 400 clamp(1.8rem, 3vw, 2.65rem)/1 var(--font-display); }
+.proof-summary-heading p { margin-top: 5px; color: #d5e0c9; font-size: .88rem; }
+.proof-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.proof-metrics > div { display: grid; align-content: start; gap: 4px; min-width: 0; padding: 10px; border: 1px solid #617455; border-radius: 7px; }
+.proof-metrics dt { color: #d5e0c9; font-size: .73rem; }
+.proof-metrics dd { margin: 0; overflow-wrap: anywhere; font: 500 clamp(.74rem, 1.54vw, 1.24rem)/1.3 var(--font-data); }
+.proof-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); align-items: start; gap: 13px; margin: 17px 0 clamp(36px, 6vw, 72px); }
+.proof-panel { min-width: 0; border: 1px solid var(--site-line); border-radius: 10px; background: #fffef8; }
+.proof-panel-heading { padding: 15px clamp(13px, 2vw, 21px); border-bottom: 1px solid var(--site-line); }
+.proof-panel-heading h2 { font-size: 1.04rem; font-weight: 600; }
+.proof-panel-heading p { margin-top: 3px; color: var(--site-muted); font-size: .84rem; }
+.proof-receipts { margin: 0; padding: 0; list-style: none; }
+.proof-receipts li + li, .proof-data > div + div { border-top: 1px solid var(--site-line); }
+.proof-receipts a { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 11px; padding: 11px clamp(13px, 2vw, 21px); }
+.proof-receipts a:hover { background: #f1f4e6; }
+.proof-receipts strong, .proof-receipts code { display: block; }
+.proof-receipts strong { font-size: .87rem; font-weight: 600; }
+.proof-receipts code, .proof-data code { color: var(--site-muted); font: 500 .76rem/1.5 var(--font-data); }
+.proof-data { margin: 0; }
+.proof-data > div { display: grid; gap: 3px; padding: 10px clamp(13px, 2vw, 21px); }
+.proof-data dt { font-size: .8rem; font-weight: 600; }
+.proof-data dd { margin: 0; overflow-wrap: anywhere; }
+.proof-contract-link { margin-inline: clamp(13px, 2vw, 21px); }
+
 .health-intro { padding-bottom: 34px; }
 .health-section { padding: 22px 0 clamp(26px, 4vw, 46px); border-top: 1px solid var(--site-line); }
 .health-section .landing-section-heading p { color: var(--site-muted); font: 500 .75rem var(--font-data); }
@@ -421,6 +445,7 @@ h2 { margin: 0; font-size: 1.04rem; font-weight: 730; line-height: 1.3; letter-s
 @media (max-width: 760px) {
   .site-hero { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .landing-about, .health-history-grid, .health-service-grid { grid-template-columns: minmax(0, 1fr); }
+  .proof-summary, .proof-grid { grid-template-columns: minmax(0, 1fr); }
   .hero-art { aspect-ratio: 1.28; }
   .site-hero h1 { font-size: clamp(3.65rem, 12vw, 6.2rem); }
   .desk-shell { display: block; }
@@ -442,6 +467,8 @@ h2 { margin: 0; font-size: 1.04rem; font-weight: 730; line-height: 1.3; letter-s
   .landing-feature-grid { grid-template-columns: minmax(0, 1fr); }
   .health-service { grid-template-columns: auto minmax(0, 1fr); }
   .health-service > :last-child { grid-column: 2; justify-self: start; }
+  .proof-metrics { gap: 5px; }
+  .proof-metrics > div { padding: 8px 6px; }
   .landing-proof { grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 12px; }
   .site-footer { padding-block: 14px; }
   .site-footer nav { gap: 11px; font-size: .8rem; }

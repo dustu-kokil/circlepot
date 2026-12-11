@@ -1,7 +1,6 @@
-import { ArrowLeft, ArrowUpRight, ShieldCheck } from "lucide-react";
-import Link from "next/link";
+import { ArrowUpRight, Box, FileText, ShieldAlert, ShieldCheck, Vote } from "lucide-react";
 import evidence from "../../../contracts/circle-registry/testnet-proof.json";
-import { AppBrand } from "@/components/app-brand";
+import { PublicFrame } from "@/components/public-frame";
 import { readTestnetProof, sorobanProofSchema } from "@/server/integrations/stellar/soroban-proof";
 
 export const dynamic = "force-dynamic";
@@ -9,45 +8,72 @@ export const metadata = { title: "Testnet contract proof · CirclePot" };
 
 const proof = sorobanProofSchema.parse(evidence);
 const explorer = "https://stellar.expert/explorer/testnet";
+const contractUrl = `${explorer}/contract/${proof.contractId}`;
 const transactions = [
-  { label: "Contract deployment", hash: proof.deploymentTransaction },
-  { label: "Round proposal", hash: proof.proposalTransaction },
-  ...proof.voteTransactions.map((hash, index) => ({ label: `Wallet ${index + 1} approval`, hash })),
+  { label: "Contract deployment", hash: proof.deploymentTransaction, icon: Box },
+  { label: "Round proposal", hash: proof.proposalTransaction, icon: FileText },
+  ...proof.voteTransactions.map((hash, index) => ({ label: `Wallet ${index + 1} approval`, hash, icon: Vote })),
 ];
+const number = new Intl.NumberFormat("en");
 
 export default async function ProofPage() {
   const live = await readTestnetProof(proof).catch(() => null);
+  const StatusIcon = live ? ShieldCheck : ShieldAlert;
 
   return (
-    <main className="standalone">
-      <div className="standalone-bar"><AppBrand /><Link className="button button-secondary" href="/"><ArrowLeft size={16} /> Home</Link></div>
-      <div className="standalone-heading">
-        <span className="badge badge-status">Stellar Testnet</span>
+    <PublicFrame>
+      <div className="site-intro proof-intro">
+        <p className="site-network"><span /> Stellar Testnet</p>
         <h1>On-chain approval proof</h1>
-        <p>Three test wallets registered a demonstration circle. The contract approved the round after two wallets voted on the same terms.</p>
+        <p>Follow the deployed Soroban contract, the proposed terms, and the wallet votes for a demonstration round.</p>
       </div>
-      <section className="card" aria-labelledby="proof-heading">
-        <div className="section-heading">
-          <span className="tile-icon"><ShieldCheck size={20} /></span>
-          <div><h2 id="proof-heading">Soroban round {proof.round}</h2>
-            {live ? <p>{live.approvals} approvals · Verified at ledger {live.latestLedger}</p> : <p>Live verification is unavailable. The deployment and vote links are below.</p>}
+      <section className="proof-summary" aria-labelledby="proof-summary-title">
+        <div className="proof-summary-heading">
+          <span className="landing-icon"><StatusIcon size={24} strokeWidth={1.6} /></span>
+          <div>
+            <h2 id="proof-summary-title">{live ? "Approval verified on Testnet" : "Live verification unavailable"}</h2>
+            <p>{live ? `Round ${proof.round} reached quorum with ${live.approvals} wallet approvals on the same terms.` : "The recorded deployment, proposal, and vote receipts are available below."}</p>
           </div>
         </div>
-        <dl className="proof-identifiers">
-          <div><dt>Contract address</dt><dd><a href={`${explorer}/contract/${proof.contractId}`}><code>{proof.contractId}</code></a></dd></div>
-          <div><dt>Terms SHA-256</dt><dd><code>{proof.termsHash}</code></dd></div>
-          <div><dt>WASM SHA-256</dt><dd><code>{proof.wasmSha256}</code></dd></div>
+        <dl className="proof-metrics">
+          <div><dt>Registered wallets</dt><dd>{proof.members.length}</dd></div>
+          <div><dt>Approvals required</dt><dd>{proof.threshold} of {proof.members.length}</dd></div>
+          <div><dt>Verified ledger</dt><dd>{live ? number.format(live.latestLedger) : <span aria-label="Unavailable">—</span>}</dd></div>
         </dl>
-        <ul className="event-list audit-events">
-          {transactions.map(({ label, hash }) => (
-            <li key={hash}>
-              <span className="event-icon"><ArrowUpRight size={16} /></span>
-              <span><strong>{label}</strong></span>
-              <a className="button button-secondary audit-transaction" href={`${explorer}/tx/${hash}`} aria-label={`View ${label.toLowerCase()} transaction`}>Transaction <ArrowUpRight size={14} /></a>
-            </li>
-          ))}
-        </ul>
       </section>
-    </main>
+
+      <div className="proof-grid">
+        <section className="proof-panel" aria-labelledby="proof-transaction-title">
+          <header className="proof-panel-heading">
+            <h2 id="proof-transaction-title">Transaction trail</h2>
+            <p>Open each receipt in Stellar Explorer.</p>
+          </header>
+          <ol className="proof-receipts">
+            {transactions.map(({ label, hash, icon: Icon }) => (
+              <li key={hash}>
+                <a href={`${explorer}/tx/${hash}`} aria-label={`View ${label.toLowerCase()} transaction`}>
+                  <span className="landing-icon"><Icon size={19} strokeWidth={1.7} /></span>
+                  <span><strong>{label}</strong><code>{hash.slice(0, 10)}…{hash.slice(-6)}</code></span>
+                  <ArrowUpRight size={17} aria-hidden="true" />
+                </a>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="proof-panel" aria-labelledby="proof-contract-title">
+          <header className="proof-panel-heading">
+            <h2 id="proof-contract-title">Contract details</h2>
+            <p>Compare the recorded terms and deployed code.</p>
+          </header>
+          <dl className="proof-data">
+            <div><dt>Contract address</dt><dd><code>{proof.contractId}</code></dd></div>
+            <div><dt>Terms SHA-256</dt><dd><code>{proof.termsHash}</code></dd></div>
+            <div><dt>WASM SHA-256</dt><dd><code>{proof.wasmSha256}</code></dd></div>
+          </dl>
+          <a className="site-text-link proof-contract-link" href={contractUrl}>View contract in explorer <ArrowUpRight size={16} /></a>
+        </section>
+      </div>
+    </PublicFrame>
   );
 }
