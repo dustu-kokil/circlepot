@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
 import { authConfig, authCookieOptions } from "@/server/auth/config";
-import { signInPath } from "@/server/auth/return-path";
+import { authPath, signInPath } from "@/server/auth/return-path";
 import { walletSessionCookie, walletTokenPattern } from "@/server/auth/wallet-session-cookie";
 
 export async function proxy(request: NextRequest) {
@@ -20,11 +20,11 @@ export async function proxy(request: NextRequest) {
       },
     },
   });
-  const { data } = await client.auth.getClaims();
+  const session = await client.auth.getClaims().catch(() => null);
   const { pathname, search } = request.nextUrl;
   // Protected pages and APIs resolve the wallet session against Postgres.
   const walletCookie = walletTokenPattern.test(request.cookies.get(walletSessionCookie)?.value ?? "");
-  if (!data?.claims.sub && !walletCookie && !pathname.startsWith("/api/") && pathname !== "/sign-in") {
+  if (!session?.data?.claims.sub && !walletCookie && !pathname.startsWith("/api/") && pathname !== authPath) {
     const signIn = NextResponse.redirect(new URL(signInPath(pathname + search), request.url));
     for (const cookie of response.cookies.getAll()) signIn.cookies.set(cookie);
     signIn.headers.set("Cache-Control", "private, no-store");
@@ -33,4 +33,4 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/circles/:path*", "/approvals", "/activity", "/explore", "/profile", "/api/activity/:path*", "/api/circles/:path*", "/api/intents/:path*", "/sign-in"] };
+export const config = { matcher: ["/circles/:path*", "/approvals", "/activity", "/explore", "/profile", "/api/activity/:path*", "/api/circles/:path*", "/api/intents/:path*", "/auth"] };
