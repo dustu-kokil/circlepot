@@ -1,4 +1,4 @@
-﻿<p align="center">
+<p align="center">
   <img src="assets/circlepot-pixel-mark.png" alt="CirclePot logo showing three members around a shared pot" width="120">
 </p>
 
@@ -173,6 +173,28 @@ npm run workspace:check -- --after-migrate
 ```
 
 [GitHub sign-in setup](docs/integrations.md#enable-github-sign-in-in-supabase) · [Testnet wallet setup](docs/integrations.md#phase-3-wallet-and-contribution-setup)
+
+### Run with Docker
+
+To develop without installing Node.js 24 on your host, start the development container and open [CirclePot on port 3000](http://127.0.0.1:3000). The container binds port `3000` to `127.0.0.1` only, reads `.env.local` if present, and stores the local SQLite demo database in a Docker volume.
+
+```bash
+docker compose up --build
+```
+
+Run checks or database migrations inside the running container:
+
+```bash
+docker compose exec app npm test
+docker compose exec app npm run lint
+docker compose exec app npm run db:migrate
+```
+
+Editors that support Dev Containers (such as VS Code) can also open the repository directly using [the Dev Container configuration](.devcontainer/devcontainer.json). To preview the production container build locally:
+
+```bash
+docker compose --profile prod up --build app-prod
+```
 
 ### Deploy the release candidate
 
