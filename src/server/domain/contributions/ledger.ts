@@ -7,6 +7,7 @@ import {
 } from "../../integrations/stellar/horizon.ts";
 import { roundDeadlines } from "./deadlines.ts";
 import { enqueuePayoutPreparation } from "../payouts/rehearsal.ts";
+import { demoDestination } from "../circles/rules.ts";
 
 export async function attachWallet(db: CircleDatabase, circleId: string, address: string, issuer: string, custodyReference: string) {
   const reference = custodyReference.trim();
@@ -24,6 +25,8 @@ export async function attachWallet(db: CircleDatabase, circleId: string, address
       return existing.id;
     }
     if (circle.status !== "PROVISIONING") throw new Error("Only a circle awaiting wallet setup can accept a wallet.");
+    const [member] = await tx.select({ id: members.id }).from(members).where(and(eq(members.circleId, circleId), eq(members.destination, address)));
+    if (member) throw new Error("Assign a dedicated pot account separate from the member wallets.");
     const id = randomUUID();
     const inserted = await tx.insert(wallets).values({
       id, circleId, address, assetIssuer: issuer, custodyReference: reference, status: "VERIFYING",
@@ -51,18 +54,10 @@ export async function activateWallet(
   if (joined.length !== circle.memberCount || joined.some((member) => !member.destinationLockedAt)) {
     throw new Error("Circle membership changed before wallet activation.");
   }
-  const roundId = randomUUID();
-  const timing = roundDeadlines(openedAt, circle.period, circle.timeZone, circle.graceDays);
   await tx.update(wallets).set({
     status: "READY", cursor: inspection.cursor, checkedLedger: inspection.ledger, checkedLedgerHash: inspection.hash, readyAt: openedAt,
   }).where(and(eq(wallets.id, walletId), eq(wallets.circleId, circleId)));
-  await tx.insert(rounds).values({
-    id: roundId, circleId, number: 1, status: "OPEN", openedAt, winnerMemberId: joined[0].id, ...timing,
-  });
-  await tx.insert(roundMembers).values(joined.map((member) => ({
-    id: randomUUID(), roundId, walletId, memberId: member.id,
-    memo: `CP-${randomBytes(8).toString("hex").toUpperCase()}`, expectedAmount: circle.contribution,
-  })));
+  await openRound(tx, circle, joined, walletId, 1, openedAt);
   await tx.update(circles).set({ status: "ACTIVE" }).where(eq(circles.id, circleId));
   await tx.insert(jobs).values({
     id: randomUUID(), businessKey: `poll-contributions:${circleId}`, kind: "POLL_CONTRIBUTIONS", targetId: circleId,
@@ -71,13 +66,28 @@ export async function activateWallet(
   await tx.insert(events).values({ id: randomUUID(), circleId, type: "WALLET_READY", createdAt: openedAt });
 }
 
+export async function openRound(
+  tx: CircleTransaction, circle: typeof circles.$inferSelect, joined: { id: string }[], walletId: string, number: number, openedAt: Date,
+) {
+  const roundId = randomUUID();
+  const timing = roundDeadlines(openedAt, circle.period, circle.timeZone, circle.graceDays);
+  await tx.insert(rounds).values({
+    id: roundId, circleId: circle.id, number, status: "OPEN", openedAt, winnerMemberId: joined[number - 1].id, ...timing,
+  });
+  await tx.insert(roundMembers).values(joined.map((member) => ({
+    id: randomUUID(), roundId, walletId, memberId: member.id,
+    memo: `CP-${randomBytes(8).toString("hex").toUpperCase()}`, expectedAmount: circle.contribution,
+  })));
+}
+
 function paymentOutcome(
   payment: IncomingStellarPayment, issuer: string, round: typeof rounds.$inferSelect,
-  slot: typeof roundMembers.$inferSelect | undefined, paid: Set<string>,
+  slot: (typeof roundMembers.$inferSelect & { source: string }) | undefined, paid: Set<string>,
 ): PaymentOutcome {
   if (payment.assetCode !== "USDC" || payment.assetIssuer !== issuer) return "WRONG_ASSET";
   if (!payment.memo) return "MISSING_MEMO";
   if (!slot) return "UNKNOWN_MEMO";
+  if (slot.source !== demoDestination && payment.from !== slot.source) return "WRONG_SENDER";
   if (payment.amount !== slot.expectedAmount) return "WRONG_AMOUNT";
   if (payment.closedAt < round.openedAt || payment.closedAt > round.graceEndsAt) return "OUT_OF_WINDOW";
   if (paid.has(slot.id)) return "DUPLICATE";
@@ -93,9 +103,10 @@ export async function reconcilePage(
   const [round] = await tx.select().from(rounds)
     .where(and(eq(rounds.circleId, circleId), ne(rounds.status, "PAID"))).for("update");
   if (!round) return;
-  const entries = await tx.select({ slot: roundMembers, payment: contributions.id }).from(roundMembers)
+  const entries = await tx.select({ slot: roundMembers, source: members.destination, payment: contributions.id }).from(roundMembers)
+    .innerJoin(members, eq(roundMembers.memberId, members.id))
     .leftJoin(contributions, eq(contributions.roundMemberId, roundMembers.id)).where(eq(roundMembers.roundId, round.id));
-  const byMemo = new Map(entries.map(({ slot }) => [slot.memo, slot]));
+  const byMemo = new Map(entries.map(({ slot, source }) => [slot.memo, { ...slot, source }]));
   const paid = new Set(entries.filter(({ payment }) => payment !== null).map(({ slot }) => slot.id));
   const changes: (typeof events.$inferInsert)[] = [];
 
@@ -148,7 +159,7 @@ export async function contributionView(db: CircleDatabase, circleId: string, use
   if (!round) return { setupReason: null, round: null };
   const [claims, exceptions, poll] = await Promise.all([
     db.select({
-      memo: roundMembers.memo, expectedAmount: roundMembers.expectedAmount, userId: members.userId,
+      memo: roundMembers.memo, expectedAmount: roundMembers.expectedAmount, userId: members.userId, source: members.destination,
       slot: members.slot, confirmedHash: ledgerPayments.hash,
     }).from(roundMembers).innerJoin(members, eq(roundMembers.memberId, members.id))
       .leftJoin(contributions, eq(contributions.roundMemberId, roundMembers.id))
@@ -167,7 +178,8 @@ export async function contributionView(db: CircleDatabase, circleId: string, use
     round: {
       number: round.number, status: round.status, dueAt: round.dueAt.toISOString(),
       address: wallet.address, issuer: wallet.assetIssuer, memberCount: claims.length,
-      own: ownSlot ? { memo: ownSlot.memo, amount: ownSlot.expectedAmount.toString(), hash: ownSlot.confirmedHash } : null,
+      own: ownSlot ? { memo: ownSlot.memo, amount: ownSlot.expectedAmount.toString(), hash: ownSlot.confirmedHash,
+        address: ownSlot.source === demoDestination ? null : ownSlot.source } : null,
       contributions: claims.map(({ slot, confirmedHash }) => ({ slot, confirmedHash })),
       exceptions: exceptions.map(({ amount, closedAt, ...entry }) => ({ ...entry, amount: amount.toString(), closedAt: closedAt.toISOString() })),
     },

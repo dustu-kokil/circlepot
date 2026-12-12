@@ -25,6 +25,7 @@
 .appearance-option:has(input:checked) { color: var(--green-dark); font-weight: 600; }
 .appearance-trigger:focus-visible, .appearance-option:has(input:focus-visible) { outline: 2px solid light-dark(#357356, #9cdbba); outline-offset: 2px; }
 .appearance-check { margin-inline-start: auto; }
+.workspace-action code, .workspace-confirmation code { overflow-wrap: anywhere; }
 .desk-shell { --desk-rail: light-dark(#edf1e6, #1a231b); --desk-edge: light-dark(#dde4d7, #3a4f3c); background: light-dark(#f8f9f4, #141b16); }
 .desk-sidebar { display: flex; height: 100dvh; flex-direction: column; gap: 30px; overflow-y: auto; padding: 25px 15px 20px; border-color: var(--desk-edge); background: var(--desk-rail); }
 .desk-nav { margin: 0; }

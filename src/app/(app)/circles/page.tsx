@@ -19,7 +19,7 @@ export default async function CirclesPage() {
   const due = circles.filter((circle) => ["OPEN", "LATE"].includes(circle.round_status ?? "") && !circle.my_payment);
   const metrics = [
     { icon: Wallet, label: "Total saved", value: `${formatUsdc(saved)} USDC` },
-    { icon: CalendarDays, label: "Next payout date", value: "Pending", note: "Testnet settlement is disabled" },
+    { icon: CalendarDays, label: "Payout timing", value: "After approval", note: "The pot operator signs and submits to Testnet" },
     { icon: SquareCheck, label: "Approvals waiting", value: pending },
     { icon: Clock3, label: "On-time rate", value: contributions ? `${Math.round(onTime * 100 / contributions)}%` : "—" },
   ];
@@ -35,7 +35,7 @@ export default async function CirclesPage() {
         <section className="workspace-section" aria-labelledby="action-title">
           <h2 id="action-title">Needs your action</h2>
           <ul className="desk-panel action-list">
-            {pending > 0 && <li><span><strong>Review {pending} {pending === 1 ? "payout rehearsal" : "payout rehearsals"}</strong><small>Your vote is needed</small></span><Link className="site-button site-button-outline" href="/approvals">Review <ArrowRight size={15} /></Link></li>}
+            {pending > 0 && <li><span><strong>Review {pending} {pending === 1 ? "payout proposal" : "payout proposals"}</strong><small>Your vote is needed</small></span><Link className="site-button site-button-outline" href="/approvals">Review <ArrowRight size={15} /></Link></li>}
             {due.map((circle) => <li key={circle.id}><span><strong>Contribute {formatUsdc(circle.contribution)} USDC</strong><small>{circle.name}{circle.due_at && ` · Due ${date.format(new Date(circle.due_at))} UTC`}</small></span><Link className="site-button site-button-outline" href={`/circles/${circle.id}`}>View round <ArrowRight size={15} /></Link></li>)}
           </ul>
         </section>

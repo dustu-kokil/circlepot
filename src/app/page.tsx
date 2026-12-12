@@ -35,7 +35,7 @@ export default function HomePage() {
         <h2 id="about-title">What is CirclePot?</h2>
         <div>
           <p>CirclePot helps a group run a rotating savings circle. In each round, everyone contributes the same agreed amount to a shared pot. The scheduled member receives the pot once the round meets its approval requirements, then the turn passes to the next member.</p>
-          <p>The current workspace tracks contributions in test USDC on Stellar Testnet. You can check payments and inspect the approval demonstration while sandbox payout verification is pending.</p>
+          <p>Connect a Stellar wallet, contribute test USDC, and open the Testnet receipt for every confirmed payment and payout.</p>
         </div>
       </section>
       <section className="landing-flow" aria-labelledby="flow-title">

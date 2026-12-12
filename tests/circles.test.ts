@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { Keypair } from "@stellar/stellar-sdk";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { eq, sql } from "drizzle-orm";
@@ -7,8 +8,9 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { workspaceReturnPath } from "../src/server/auth/return-path.ts";
 import * as schema from "../src/server/db/schema.ts";
-import { CircleFailure, createCircleSchema, demoDestination } from "../src/server/domain/circles/rules.ts";
+import { CircleFailure, createCircleSchema } from "../src/server/domain/circles/rules.ts";
 import { CircleService } from "../src/server/domain/circles/service.ts";
+import { issueWalletChallenge, verifyWalletChallenge } from "../src/server/domain/workspace/wallet.ts";
 
 const settings = {
   name: "Mekong Savings Circle",
@@ -18,7 +20,7 @@ const settings = {
   timeZone: "Asia/Ho_Chi_Minh",
   graceDays: 2,
   approvalThreshold: 2,
-  destination: demoDestination,
+  destination: Keypair.random().publicKey(),
 };
 
 function hasCode(code: CircleFailure["code"]) {
@@ -56,7 +58,18 @@ test("Postgres circle formation locks slots, destinations and one provisioning j
     for (const id of [organizer, second, third, outsider]) {
       await engine.query("INSERT INTO auth.users(id) VALUES ($1)", [id]);
     }
-    const input = createCircleSchema.parse(settings);
+    const keys = [organizer, second, third].map(() => Keypair.random());
+    const input = createCircleSchema.parse({ ...settings, destination: keys[0].publicKey() });
+    await assert.rejects(service.create(organizer, input), hasCode("WALLET_REQUIRED"));
+    for (const [index, id] of [organizer, second, third].entries()) {
+      const key = keys[index];
+      const { challenge } = await issueWalletChallenge(db, id, key.publicKey(), "https://circlepot.example");
+      const digest = createHash("sha256").update(`Stellar Signed Message:\n${challenge}`).digest();
+      await assert.rejects(verifyWalletChallenge(db, id, key.publicKey(), Buffer.from(keys[(index + 1) % 3].sign(digest)).toString("base64")), hasCode("WALLET_PROOF_INVALID"));
+      const signature = Buffer.from(key.sign(digest)).toString("base64");
+      await verifyWalletChallenge(db, id, key.publicKey(), signature);
+      await assert.rejects(verifyWalletChallenge(db, id, key.publicKey(), signature), hasCode("WALLET_PROOF_INVALID"));
+    }
     const circle = await service.create(organizer, input);
     const preview = await service.previewInvite(circle.id, circle.invitation.token);
     assert.equal(preview.contribution, "200000001");
@@ -71,8 +84,8 @@ test("Postgres circle formation locks slots, destinations and one provisioning j
     assert.equal(stored.length, 2);
     assert.ok(stored.every((invite) => ![circle.invitation.token, replacement.token].includes(invite.tokenHash)));
 
-    const details = { token: replacement.token, destination: demoDestination } as const;
-    const [joinA, joinB] = await Promise.all([service.join(second, circle.id, details), service.join(third, circle.id, details)]);
+    const details = { token: replacement.token, destination: keys[1].publicKey() };
+    const [joinA, joinB] = await Promise.all([service.join(second, circle.id, details), service.join(third, circle.id, { ...details, destination: keys[2].publicKey() })]);
     assert.deepEqual([joinA.slot, joinB.slot].sort(), [2, 3]);
     assert.deepEqual(await service.join(second, circle.id, details), joinA);
     await assert.rejects(service.join(outsider, circle.id, details), hasCode("INVITE_UNAVAILABLE"));
@@ -100,7 +113,7 @@ test("Postgres circle formation locks slots, destinations and one provisioning j
       expiresAt: sql`now() - interval '1 day'`,
     }).where(eq(schema.invitations.circleId, anotherCircle.id));
     await assert.rejects(service.join(outsider, anotherCircle.id, {
-      token: anotherCircle.invitation.token, destination: demoDestination,
+      token: anotherCircle.invitation.token, destination: settings.destination,
     }), hasCode("INVITE_UNAVAILABLE"));
   } finally {
     await engine.close();

@@ -5,7 +5,7 @@ import * as schema from "../../db/schema.ts";
 import { contributionView } from "../contributions/ledger.ts";
 import { castPayoutVote, payoutRehearsalView } from "../payouts/rehearsal.ts";
 import type { PayoutVoteInput } from "../payouts/rules.ts";
-import { CircleFailure, type CreateCircleInput, type JoinCircleInput } from "./rules.ts";
+import { CircleFailure, demoDestination, type CreateCircleInput, type JoinCircleInput } from "./rules.ts";
 
 const { profiles, circles, members, invitations, events, jobs } = schema;
 type Database = PgDatabase<PgQueryResultHKT, typeof schema>;
@@ -54,6 +54,12 @@ function missingInvite() {
   return new CircleFailure("INVITE_UNAVAILABLE", "This invitation is unavailable or expired.");
 }
 
+async function requireLinkedWallet(tx: Transaction, userId: string) {
+  const [profile] = await tx.select({ address: profiles.testnetAddress }).from(profiles).where(eq(profiles.userId, userId));
+  if (!profile?.address) throw new CircleFailure("WALLET_REQUIRED", "Verify your Stellar Testnet wallet first.");
+  return profile.address;
+}
+
 export class CircleService {
   private readonly db: Database;
 
@@ -65,10 +71,10 @@ export class CircleService {
     return this.db.transaction(async (tx) => {
       const id = randomUUID();
       const now = new Date();
-      const { destination, ...terms } = input;
-      await tx.insert(profiles).values({ userId, createdAt: now }).onConflictDoNothing();
+      const destination = await requireLinkedWallet(tx, userId);
+      if (destination !== input.destination) throw new CircleFailure("WALLET_REQUIRED", "Your wallet changed. Refresh the circle form and confirm the new address.");
       await tx.insert(circles).values({
-        id, ...terms, organizerId: userId, auditSlug: randomBytes(24).toString("hex"),
+        id, ...input, organizerId: userId, auditSlug: randomBytes(24).toString("hex"),
         status: "FORMING", mode: "TESTNET", createdAt: now,
       });
       await tx.insert(members).values({
@@ -94,7 +100,7 @@ export class CircleService {
     if (!access) throw missingCircle();
     const isOrganizer = access.circle.organizerId === userId;
     const [people, recent, ledger, payout] = await Promise.all([
-      this.db.select({ slot: members.slot, userId: members.userId, lockedAt: members.destinationLockedAt })
+      this.db.select({ slot: members.slot, userId: members.userId, lockedAt: members.destinationLockedAt, destination: members.destination })
         .from(members).where(eq(members.circleId, circleId)).orderBy(asc(members.slot)),
       this.db.select({ id: events.id, type: events.type, createdAt: events.createdAt })
         .from(events).where(eq(events.circleId, circleId)).orderBy(desc(events.createdAt), desc(events.id)).limit(15),
@@ -106,9 +112,10 @@ export class CircleService {
       auditSlug: access.circle.auditSlug,
       auditListed: access.circle.auditListed,
       isOrganizer,
-      members: people.map(({ slot, userId: memberId, lockedAt }) => ({
+      members: people.map(({ slot, userId: memberId, lockedAt, destination }) => ({
         slot, isYou: memberId === userId, isOrganizer: memberId === access.circle.organizerId,
         destinationLocked: lockedAt !== null,
+        walletVerified: destination !== demoDestination,
       })),
       events: recent.map(({ createdAt, ...event }) => ({ ...event, createdAt: createdAt.toISOString() })),
       ledger,
@@ -135,7 +142,7 @@ export class CircleService {
     return this.db.transaction(async (tx) => {
       const circle = await lockCircle(tx, circleId);
       if (!circle) throw missingInvite();
-      const occupants = await tx.select({ slot: members.slot, userId: members.userId }).from(members)
+      const occupants = await tx.select({ slot: members.slot, userId: members.userId, destination: members.destination }).from(members)
         .where(eq(members.circleId, circleId));
       const enrolled = occupants.find((member) => member.userId === userId);
       if (enrolled) return { id: circleId, slot: enrolled.slot };
@@ -149,13 +156,32 @@ export class CircleService {
       const slot = Array.from({ length: circle.memberCount }, (_, index) => index + 1).find((position) => !occupied.has(position));
       if (slot === undefined) throw new CircleFailure("CIRCLE_FULL", "All member slots are filled.");
 
-      await tx.insert(profiles).values({ userId, createdAt: now }).onConflictDoNothing();
+      const destination = await requireLinkedWallet(tx, userId);
+      if (destination !== input.destination) throw new CircleFailure("WALLET_REQUIRED", "Your wallet changed. Refresh the invitation and confirm the new address.");
+      if (occupants.some((member) => member.destination === destination)) {
+        throw new CircleFailure("WALLET_IN_USE", "This wallet already belongs to another slot in this circle.");
+      }
       await tx.insert(members).values({
-        id: randomUUID(), circleId, userId, slot, destination: input.destination, destinationConfirmedAt: now,
+        id: randomUUID(), circleId, userId, slot, destination, destinationConfirmedAt: now,
       });
       await tx.update(invitations).set({ useCount: sql`${invitations.useCount} + 1` }).where(eq(invitations.id, invitation.id));
       await tx.insert(events).values({ id: randomUUID(), circleId, actorId: userId, type: "MEMBER_JOINED", createdAt: now });
       return { id: circleId, slot };
+    });
+  }
+
+  async bindWallet(userId: string, circleId: string) {
+    return this.db.transaction(async (tx) => {
+      const circle = await lockCircle(tx, circleId);
+      const [member] = await tx.select().from(members).where(and(eq(members.circleId, circleId), eq(members.userId, userId)));
+      if (!circle || !member) throw missingCircle();
+      if (circle.status !== "FORMING") throw new CircleFailure("CIRCLE_LOCKED", "This circle’s wallet addresses are already locked.");
+      const destination = await requireLinkedWallet(tx, userId);
+      const [occupied] = await tx.select({ id: members.id }).from(members)
+        .where(and(eq(members.circleId, circleId), eq(members.destination, destination)));
+      if (occupied && occupied.id !== member.id) throw new CircleFailure("WALLET_IN_USE", "This wallet already belongs to another slot.");
+      await tx.update(members).set({ destination, destinationConfirmedAt: new Date() }).where(eq(members.id, member.id));
+      return { id: circleId };
     });
   }
 
@@ -178,8 +204,10 @@ export class CircleService {
       if (!circle || circle.organizerId !== userId) throw missingCircle();
       if (circle.startedAt) return { id: circle.id, status: circle.status };
       if (circle.status !== "FORMING") throw new CircleFailure("CIRCLE_LOCKED", "This circle is closed.");
-      const [{ count }] = await tx.select({ count: sql<number>`count(*)::int` }).from(members).where(eq(members.circleId, circleId));
-      if (count !== circle.memberCount) throw new CircleFailure("CIRCLE_NOT_READY", "Every member must join and confirm the demo destination.");
+      const joined = await tx.select({ destination: members.destination }).from(members).where(eq(members.circleId, circleId));
+      if (joined.length !== circle.memberCount || joined.some(({ destination }) => destination === demoDestination)) {
+        throw new CircleFailure("CIRCLE_NOT_READY", "Every member must join with a verified Stellar Testnet wallet.");
+      }
       const now = new Date();
       await tx.update(members).set({ destinationLockedAt: now }).where(eq(members.circleId, circleId));
       await tx.update(invitations).set({ revokedAt: now }).where(and(eq(invitations.circleId, circleId), isNull(invitations.revokedAt)));

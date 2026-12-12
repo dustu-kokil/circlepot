@@ -4,9 +4,10 @@ import { notFound } from "next/navigation";
 import { FeedbackForm } from "@/components/feedback-form";
 import { PayoutVoteActions } from "@/components/payout-vote-actions";
 import { updateAuditListing } from "../actions";
-import { CircleOrganizerActions } from "@/components/circle-forms";
+import { CircleOrganizerActions, CircleWalletUpdate } from "@/components/circle-forms";
 import { ContributionPanel } from "@/components/contribution-panel";
 import { formatUsdc } from "@/lib/stellar-amount";
+import { testnetTransactionUrl } from "@/lib/testnet-links";
 import { requirePageUser } from "@/server/auth/session";
 import { circleService } from "@/server/db/circles";
 import { CircleFailure, circleIdSchema } from "@/server/domain/circles/rules";
@@ -20,11 +21,12 @@ const eventLabels = {
   ROUND_LATE: "Contribution grace period started",
   ROUND_HELD: "Round paused after its grace period",
   ROUND_FUNDED: "Round fully funded",
-  PAYOUT_PROPOSED: "Payout rehearsal opened",
+  PAYOUT_PROPOSED: "Payout proposal opened",
   PAYOUT_VOTED: "Member vote recorded",
-  PAYOUT_APPROVED: "Payout rehearsal approved",
-  PAYOUT_DECLINED: "Payout rehearsal declined",
+  PAYOUT_APPROVED: "Payout approved",
+  PAYOUT_DECLINED: "Payout declined",
   PAYOUT_BLOCKED: "Readiness checked and settlement held",
+  PAYOUT_SETTLED: "Payout verified on Stellar Testnet",
 };
 const statusLabels = {
   FORMING: "Inviting members",
@@ -68,12 +70,24 @@ export default async function CirclePage({ params }: { params: Promise<{ id: str
           {circle.status === "PROVISIONING" && <p className="section-note">Terms and destinations are locked. Contributions open after the testnet wallet is ready.</p>}
           {circle.isOrganizer && circle.status === "FORMING" && <CircleOrganizerActions circleId={id} isFull={isFull} />}
         </section>
-        {["PROVISIONING", "ACTIVE"].includes(circle.status) && <ContributionPanel key={id} ledger={circle.ledger} payoutStatus={circle.payout?.status} />}
+        {["PROVISIONING", "ACTIVE", "COMPLETED"].includes(circle.status) && <ContributionPanel key={id} circleId={id} ledger={circle.ledger}
+          payoutStatus={circle.payout?.status} payoutHash={circle.payout?.transactionHash} />}
+        {circle.payout?.transactionHash && (
+          <section className="card">
+            <h2>Round {circle.payout.roundNumber} payout confirmed</h2>
+            <p>{formatUsdc(circle.payout.gross)} test USDC paid to slot {circle.payout.recipientSlot}.</p>
+            <a className="site-text-link" href={testnetTransactionUrl(circle.payout.transactionHash)} target="_blank" rel="noreferrer">View payout on Stellar Testnet <ArrowUpRight size={15} /></a>
+          </section>
+        )}
         {circle.ledger.round?.status === "FUNDED" && (
           <section className="card" aria-labelledby="settlement-title">
             <div className="section-heading"><span className="tile-icon"><ShieldCheck size={19} /></span><h2 id="settlement-title">Settlement pending</h2></div>
-            <p className="workspace-description">The round is funded with test USDC. Settlement will be available after the sandbox payout route and custody signer are verified.</p>
-            <p className="workspace-description">{circle.payout ? (circle.payout.approvals + " of " + circle.payout.threshold + " member approvals recorded.") : "The rehearsal proposal is being prepared."}</p>
+            <p className="workspace-description">{circle.payout?.mode === "REHEARSAL"
+              ? "This older circle is held for settlement review."
+              : circle.payout?.status === "APPROVED" ? "Approved. The pot operator can now sign and submit the Testnet payout."
+              : "The funded round requires member approval before the pot operator can send the payout."}</p>
+            <p className="workspace-description">{circle.payout ? (circle.payout.approvals + " of " + circle.payout.threshold + " member approvals recorded.") : "The payout proposal is being prepared."}</p>
+            {circle.isOrganizer && circle.payout?.mode === "STELLAR" && <p>Proposal ID <code>{circle.payout.id}</code></p>}
             {circle.payout?.status === "AWAITING_APPROVAL" && !circle.payout.ownVote && <PayoutVoteActions intentId={circle.payout.id} revision={circle.payout.revision} />}
             <Link className="site-text-link" href="/proof?tab=status">View integration status <ArrowUpRight size={15} /></Link>
           </section>
@@ -89,12 +103,15 @@ export default async function CirclePage({ params }: { params: Promise<{ id: str
                 <li key={slot}>
                   <span className="avatar avatar-green" aria-hidden>{slot}</span>
                   <div className="member-name"><strong>{member?.isOrganizer ? "Organizer" : `Member ${slot}`}{member?.isYou && " (you)"}</strong><span>Payout {slot}</span></div>
-                  {paid ? <span className="badge badge-paid"><Check size={13} /> Paid</span> : member ? <span className="badge badge-paid"><Check size={13} /> {member.destinationLocked ? "Destination locked" : "Destination confirmed"}</span> :
+                  {paid ? <span className="badge badge-paid"><Check size={13} /> Paid</span> : member ? <span className="badge badge-paid">{member.walletVerified ? (member.destinationLocked ? "Wallet locked" : "Wallet verified") : "Wallet required"}</span> :
                     <span className="badge badge-waiting">Open slot</span>}
                 </li>
               );
             })}
           </ol>
+          {circle.status === "FORMING" && circle.members.some((member) => member.isYou && !member.walletVerified) && (
+            <div className="workspace-action"><Link className="site-text-link" href="/profile?tab=payout">Verify a Stellar wallet</Link><CircleWalletUpdate circleId={id} /></div>
+          )}
         </section>
         {circle.isOrganizer && <section className="card workspace-profile workspace-stack" aria-labelledby="circle-settings-title">
           <h2 id="circle-settings-title">Circle settings</h2>

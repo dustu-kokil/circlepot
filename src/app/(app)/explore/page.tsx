@@ -8,12 +8,12 @@ import { discoverCircles } from "@/server/domain/workspace/discovery";
 
 export default async function ExplorePage() {
   await requirePageUser("/explore");
-  const { results, active, moved } = await discoverCircles(database());
+  const { results, active, moved, payouts } = await discoverCircles(database());
   return (
     <>
       <WorkspaceHeading title="Explore circles" description="Browse public Testnet audits shared by circle organizers." />
       <dl className="desk-metrics">
-        <div><dt>Verified payouts</dt><dd>0</dd><dd className="metric-note">Settlement is disabled</dd></div>
+        <div><dt>Verified payouts</dt><dd>{payouts}</dd></div>
         <div><dt>Confirmed test USDC</dt><dd>{formatUsdc(moved)} USDC</dd></div>
         <div><dt>Active public circles</dt><dd>{active}</dd></div>
       </dl>

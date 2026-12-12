@@ -25,7 +25,7 @@ const ledgerSchema = z.object({
   base_reserve_in_stroops: z.number().int().positive(), base_fee_in_stroops: z.number().int().positive(),
 });
 const accountSchema = z.object({
-  account_id: z.string(),
+  account_id: z.string(), sequence: z.string().regex(/^\d{1,20}$/).optional(),
   subentry_count: z.number().int().nonnegative(),
   num_sponsoring: z.number().int().nonnegative(),
   num_sponsored: z.number().int().nonnegative(),
@@ -43,18 +43,20 @@ const accountSchema = z.object({
 const operationSchema = z.object({
   id: cursorSchema, paging_token: cursorSchema, type: z.string(), transaction_successful: z.boolean(),
   transaction_hash: hashSchema, created_at: dateSchema,
-  to: z.string().optional(), amount: amountSchema.optional(),
+  from: z.string().optional(), to: z.string().optional(), amount: amountSchema.optional(),
   asset_code: z.string().max(12).optional(), asset_issuer: z.string().optional(),
 });
 const paymentsSchema = z.object({ _embedded: z.object({ records: z.array(operationSchema) }) });
 const transactionSchema = z.object({
   hash: hashSchema, successful: z.boolean(), memo_type: z.string(), memo: z.string().optional(),
+  created_at: dateSchema.optional(),
 });
 
 export type StellarHead = { ledger: number; hash: string; oldestLedger: number; closedAt: Date };
 export type StellarCheckpoint = Pick<StellarHead, "ledger" | "hash">;
 export type IncomingStellarPayment = {
   id: string; hash: string; amount: bigint; assetCode: string | null; assetIssuer: string | null; closedAt: Date; memo: string | null;
+  from?: string;
 };
 export type StellarPage = { entries: { cursor: string; payment: IncomingStellarPayment | null }[]; drained: boolean };
 export type WalletInspection =
@@ -161,6 +163,33 @@ export class HorizonTestnet implements StellarReader {
     return { ready: true, cursor: history._embedded.records[0]?.paging_token ?? "0", ledger: ledger.sequence, hash: ledger.hash };
   }
 
+  async paymentSource(address: string, issuer: string, amount: bigint) {
+    const { ledger } = await this.headWithReserve();
+    const account = await this.read(`/accounts/${address}`, accountSchema, undefined, true);
+    if (!account?.sequence || account.account_id !== address) return null;
+    const trustline = account.balances.find((balance) => balance.asset_code === "USDC" && balance.asset_issuer === issuer);
+    if (!trustline?.is_authorized || trustline.balance - (trustline.selling_liabilities ?? 0n) < amount) return null;
+    const xlm = account.balances.find((balance) => balance.asset_type === "native");
+    const reserve = BigInt(2 + account.subentry_count + account.num_sponsoring - account.num_sponsored) * BigInt(ledger.base_reserve_in_stroops);
+    if (!xlm || reserve < 0n || xlm.balance - (xlm.selling_liabilities ?? 0n) < reserve + BigInt(ledger.base_fee_in_stroops)) return null;
+    return { sequence: account.sequence, fee: ledger.base_fee_in_stroops.toString(), closedAt: ledger.closed_at };
+  }
+
+  async transaction(hash: string) {
+    if (!hashSchema.safeParse(hash).success) throw new HorizonFailure("HORIZON_INVALID_HASH");
+    return this.read(`/transactions/${hash}`, transactionSchema, undefined, true);
+  }
+
+  async submit(xdr: string) {
+    await this.headWithReserve();
+    const response = await this.fetcher(new URL("/transactions", this.base), {
+      method: "POST", body: new URLSearchParams({ tx: xdr }), redirect: "error",
+      cache: "no-store", signal: AbortSignal.timeout(12_000),
+    });
+    if (!response.ok) return null;
+    return transactionSchema.parse(await response.json());
+  }
+
   async payments(address: string, cursor: string, signal?: AbortSignal): Promise<StellarPage> {
     if (!isStellarAccount(address) || !cursorSchema.safeParse(cursor).success) throw new HorizonFailure("INVALID_LEDGER_CURSOR");
     const result = await this.read(
@@ -186,7 +215,7 @@ export class HorizonTestnet implements StellarReader {
       if (!selected.has(op.id)) return { cursor: op.paging_token, payment: null };
       if (op.amount === undefined || op.amount <= 0n) throw new HorizonFailure("HORIZON_INVALID_RESPONSE");
       return { cursor: op.paging_token, payment: {
-        id: op.id, hash: op.transaction_hash, amount: op.amount,
+        id: op.id, hash: op.transaction_hash, amount: op.amount, from: op.from,
         assetCode: op.asset_code ?? null, assetIssuer: op.asset_issuer ?? null,
         closedAt: op.created_at, memo: memos.get(op.transaction_hash) ?? null,
       } };

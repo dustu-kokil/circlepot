@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { fitsStellarAmount, parseUsdc } from "../../../lib/stellar-amount.ts";
+import { isStellarAccount } from "../../integrations/stellar/horizon.ts";
 
 export const demoDestination = "vietqr-demo";
 export const circleIdSchema = z.uuid();
 export const inviteTokenSchema = z.string().regex(/^[a-f0-9]{64}$/);
-const destination = z.literal(demoDestination);
 
 function isTimeZone(timeZone: string) {
   try {
@@ -28,7 +28,7 @@ const newCircle = z.strictObject({
   timeZone: z.string().min(1).max(64).refine(isTimeZone, "Enter a valid time zone, such as Asia/Ho_Chi_Minh."),
   graceDays: z.number().int().min(0).max(30),
   approvalThreshold: z.number().int().min(2).max(12),
-  destination,
+  destination: z.string().refine(isStellarAccount, "Verify your Stellar Testnet wallet."),
 });
 
 export const createCircleSchema = newCircle.superRefine((data, context) => {
@@ -40,7 +40,7 @@ export const createCircleSchema = newCircle.superRefine((data, context) => {
   }
 });
 
-export const joinCircleSchema = z.strictObject({ token: inviteTokenSchema, destination });
+export const joinCircleSchema = z.strictObject({ token: inviteTokenSchema, destination: newCircle.shape.destination });
 export const emptyCommandSchema = z.strictObject({});
 
 export type CreateCircleInput = z.output<typeof createCircleSchema>;
@@ -48,6 +48,8 @@ export type JoinCircleInput = z.output<typeof joinCircleSchema>;
 
 export type CircleFailureCode =
   | "NOT_FOUND" | "INVITE_UNAVAILABLE" | "CIRCLE_FULL" | "CIRCLE_LOCKED" | "CIRCLE_NOT_READY"
+  | "WALLET_REQUIRED" | "WALLET_IN_USE" | "WALLET_PROOF_INVALID"
+  | "PAYMENT_UNAVAILABLE" | "PAYMENT_REJECTED"
   | "PAYOUT_STALE" | "PAYOUT_CLOSED" | "PAYOUT_VOTE_CONFLICT";
 
 export class CircleFailure extends Error {

@@ -47,9 +47,14 @@ export async function workspaceActivity(db: RuntimeDatabase, userId: string, fil
       join circlepot.payout_votes vote on vote.round_member_id = rm.id
       union all
       select event.id, event.created_at, c.id, c.name, 'Payout',
-        case event.type when 'PAYOUT_APPROVED' then 'Rehearsal approved' when 'PAYOUT_DECLINED' then 'Declined' else 'Settlement held' end, null, null
+        case event.type when 'PAYOUT_APPROVED' then 'Approved' when 'PAYOUT_DECLINED' then 'Declined' else 'Settlement held' end, null, null
       from my_circles c join circlepot.events event on event.circle_id = c.id
       where event.type in ('PAYOUT_APPROVED', 'PAYOUT_DECLINED', 'PAYOUT_BLOCKED')
+      union all
+      select p.id, p.settled_at, c.id, c.name, 'Payout', 'Confirmed', rev.gross_stroops::text, p.transaction_hash
+      from my_circles c join circlepot.rounds r on r.circle_id = c.id
+      join circlepot.payout_intents p on p.round_id = r.id and p.status = 'SETTLED'
+      join circlepot.payout_revisions rev on rev.intent_id = p.id and rev.revision_number = p.active_revision
     )
     select * from timeline where true
       ${filters.circle ? sql`and circle_id = ${filters.circle}` : sql.empty()}

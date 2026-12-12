@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { Keypair } from "@stellar/stellar-sdk";
 import { createServer } from "node:http";
 import { chromium, type Page } from "playwright-core";
 import { eq, sql } from "drizzle-orm";
@@ -93,7 +94,7 @@ async function checkTheme(page: Page) {
 async function createCircle(page: Page, name: string) {
   await open(page, "/circles/new");
   await page.getByRole("textbox", { name: "Circle name" }).fill(name);
-  await page.getByRole("checkbox", { name: /confirm the Vietnam/i }).check();
+  await page.getByRole("checkbox", { name: /use my verified Stellar/i }).check();
   await page.locator("[name=contribution]").fill("invalid");
   await page.getByRole("button", { name: "Create circle" }).click();
   await expectAlert(page, "Circle action failed", "error");
@@ -101,6 +102,18 @@ async function createCircle(page: Page, name: string) {
   await page.getByRole("button", { name: "Create circle" }).click();
   await expectAlert(page, "Circle created", "success");
   return new URL(await page.getByRole("textbox", { name: "Invitation link" }).inputValue());
+}
+
+async function verifyTestWallet(page: Page) {
+  const key = Keypair.random();
+  const address = key.publicKey();
+  const issued = await page.request.post(origin + "/api/wallet/challenge", { headers: { Origin: origin }, data: { address } });
+  assert.equal(issued.status(), 200);
+  const { challenge } = await issued.json();
+  const digest = createHash("sha256").update(`Stellar Signed Message:\n${challenge}`).digest();
+  const signature = Buffer.from(key.sign(digest)).toString("base64");
+  const proof = await page.request.post(origin + "/api/wallet/verify", { headers: { Origin: origin }, data: { address, signature } });
+  assert.equal(proof.status(), 200);
 }
 
 try {
@@ -126,6 +139,10 @@ try {
   await expectAlert(observer, "GitHub sign-in could not complete", "error");
   await signIn(admin, 0);
   await admin.getByRole("heading", { name: "No circles yet" }).waitFor();
+  await open(admin, "/circles/new");
+  await admin.getByRole("button", { name: "Connect Stellar wallet" }).waitFor();
+  assert.ok(await admin.getByRole("button", { name: "Create circle" }).isDisabled());
+  await verifyTestWallet(admin);
   console.log("PASS OAuth redirect and callback, denied sign-in, protected routes, and appearance modes");
 
   const oldInvite = await createCircle(admin, "E2E savings circle");
@@ -138,15 +155,18 @@ try {
   assert.notEqual(invite.search, oldInvite.search);
 
   await signIn(member, 1, invite.pathname + invite.search);
+  await verifyTestWallet(member);
   await open(member, oldInvite.pathname + oldInvite.search);
   await expectAlert(member, "Invitation unavailable", "error");
   await open(member, invite.pathname + invite.search);
-  await member.getByRole("checkbox", { name: /confirm the Vietnam/i }).check();
+  await member.getByRole("checkbox", { name: /use my verified Stellar/i }).check();
   await member.getByRole("button", { name: "Accept terms and join" }).click();
   await expectAlert(member, "Joined the circle", "success");
   await member.waitForURL(origin + circlePath);
   await signIn(third, 2, invite.pathname + invite.search);
-  await third.getByRole("checkbox", { name: /confirm the Vietnam/i }).check();
+  await verifyTestWallet(third);
+  await open(third, invite.pathname + invite.search);
+  await third.getByRole("checkbox", { name: /use my verified Stellar/i }).check();
   await third.getByRole("button", { name: "Accept terms and join" }).click();
   await expectAlert(third, "Joined the circle", "success");
   await third.waitForURL(origin + circlePath);
@@ -162,16 +182,21 @@ try {
   await stellar.attach(circleId);
   await admin.getByRole("button", { name: "Refresh status" }).click();
   await admin.getByRole("heading", { name: "Round 1 contributions" }).waitFor();
+  await admin.getByRole("button", { name: "Pay with Stellar wallet" }).waitFor();
+  await admin.getByText("Payment details", { exact: true }).click();
   await admin.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
   await admin.getByRole("button", { name: "Copy your text memo" }).click();
   await expectAlert(admin, "Your text memo copied", "success", false);
   await feedback(admin).waitFor({ state: "hidden", timeout: 7_000 });
   await stellar.pay(circleId, 0, { amount: 1n });
   await admin.getByRole("button", { name: "Refresh status" }).click();
-  await expectAlert(admin, "Payment needs review", "error");
+  await expectAlert(admin, "Payment needs review", "error", false);
+  assert.match(await feedback(admin).getByRole("link", { name: "View on Stellar Testnet" }).getAttribute("href") ?? "", /\/explorer\/testnet\/tx\/[a-f0-9]{64}$/);
+  await feedback(admin).getByRole("button", { name: "Dismiss alert" }).click();
   await admin.getByText("Wrong amount", { exact: true }).waitFor();
   await open(member, circlePath);
   assert.equal(await member.getByText("Wrong amount", { exact: true }).count(), 0);
+  await member.getByText("Payment details", { exact: true }).click();
 
   // Use the browser's own member memo to apply the transfer to the active account.
   const memo = await admin.getByRole("textbox", { name: "Your text memo" }).inputValue();
@@ -181,6 +206,7 @@ try {
   await admin.getByRole("link", { name: /View your confirmed payment/ }).waitFor();
   await stellar.pay(circleId, 1, { memo: await member.getByRole("textbox", { name: "Your text memo" }).inputValue() });
   await open(third, circlePath);
+  await third.getByText("Payment details", { exact: true }).click();
   await stellar.pay(circleId, 2, { memo: await third.getByRole("textbox", { name: "Your text memo" }).inputValue() });
   await stellar.tick();
   assert.equal((await fixture.db.select().from(contributions)).length, 3);
@@ -190,23 +216,28 @@ try {
   for (const page of [admin, member, third]) await open(page, "/approvals");
   const pendingBadge = admin.getByRole("navigation", { name: "Workspace", exact: true }).getByLabel("1 payouts waiting for your vote");
   await pendingBadge.waitFor();
-  await admin.getByRole("button", { name: "Approve rehearsal" }).click();
+  await admin.getByRole("button", { name: "Approve payout" }).click();
   await expectAlert(admin, "Approval recorded", "success");
   await admin.getByRole("heading", { name: "No votes waiting" }).waitFor();
   assert.equal(await pendingBadge.count(), 0);
-  await member.getByRole("button", { name: "Approve rehearsal" }).click();
+  await member.getByRole("button", { name: "Approve payout" }).click();
   await expectAlert(member, "Approval recorded", "success");
-  await third.getByRole("button", { name: "Reject rehearsal" }).click();
+  await third.getByRole("button", { name: "Reject payout" }).click();
   await expectAlert(third, "Vote could not be recorded", "error");
   await open(admin, circlePath);
   await admin.getByText("2 of 2 member approvals recorded.").waitFor();
   await stellar.tick();
   await admin.getByRole("button", { name: "Refresh status" }).click();
-  await expectAlert(admin, "Settlement is on hold", "error");
   await admin.getByRole("heading", { name: "Settlement pending" }).waitFor();
-  await open(admin, "/approvals?tab=completed");
-  await admin.getByText("Settlement held", { exact: true }).waitFor();
-  console.log("PASS wallet setup, invalid and confirmed transfers, reconciliation replay, vote badge, quorum, stale vote, and held settlement");
+  await admin.getByText("Approved. The pot operator can now sign and submit the Testnet payout.").waitFor();
+  const payoutHash = await stellar.settle(circleId);
+  await admin.getByRole("button", { name: "Refresh status" }).click();
+  await expectAlert(admin, "Payout confirmed on Testnet", "success", false);
+  assert.equal(await feedback(admin).getByRole("link", { name: "View on Stellar Testnet" }).getAttribute("href"), "https://stellar.expert/explorer/testnet/tx/" + payoutHash);
+  await feedback(admin).getByRole("button", { name: "Dismiss alert" }).click();
+  await admin.getByRole("heading", { name: "Round 2 contributions" }).waitFor();
+  await admin.getByRole("link", { name: "View payout on Stellar Testnet" }).waitFor();
+  console.log("PASS verified wallets, invalid and confirmed transfers, receipt links, reconciliation replay, quorum, and payout settlement");
 
   await open(admin, "/activity");
   await admin.locator("select[name=type]").selectOption("Contribution");
@@ -261,7 +292,8 @@ try {
   await open(admin, "/profile");
   await admin.getByText(people[0].email, { exact: true }).waitFor();
   await admin.getByRole("link", { name: "Payout account", exact: true }).click();
-  await admin.getByAltText("Fictional VietQR sandbox sample").waitFor();
+  await admin.getByRole("heading", { name: "Stellar Testnet wallet" }).waitFor();
+  await admin.getByRole("button", { name: "Change wallet" }).waitFor();
   await admin.getByRole("link", { name: "Notifications", exact: true }).click();
   await fixture.db.execute(sql`alter table circlepot.profiles add constraint e2e_due_disabled check (not (email_reminders->>'due')::boolean)`);
   const due = admin.getByRole("checkbox", { name: "A contribution is due" });

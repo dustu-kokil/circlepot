@@ -5,7 +5,7 @@ import type { CircleDatabase, CircleTransaction } from "../../db/runtime.ts";
 import {
   circles, contributions, events, jobs, ledgerPayments, members, payoutIntents, payoutRevisions, payoutVotes, roundMembers, rounds,
 } from "../../db/schema.ts";
-import { CircleFailure } from "../circles/rules.ts";
+import { CircleFailure, demoDestination } from "../circles/rules.ts";
 import type { PayoutVoteInput } from "./rules.ts";
 
 export const preparePayoutJob = "PREPARE_PAYOUT";
@@ -37,16 +37,17 @@ export async function preparePayoutRehearsal(tx: CircleTransaction, roundId: str
     throw new Error("The funded round could not be reconciled with its locked payout terms.");
   }
   const grossAmount = circle.contribution * BigInt(paid.length);
-  const { fee, estimate, minimum } = rehearsalPayout(grossAmount);
+  const stellar = recipient.destination !== demoDestination;
+  const { fee, estimate, minimum } = stellar ? { fee: 0n, estimate: 0n, minimum: 0n } : rehearsalPayout(grossAmount);
   const now = new Date();
   const intentId = randomUUID();
   await tx.insert(payoutIntents).values({
-    id: intentId, roundId, recipientMemberId: recipient.id, status: "AWAITING_APPROVAL", mode: "REHEARSAL",
+    id: intentId, roundId, recipientMemberId: recipient.id, status: "AWAITING_APPROVAL", mode: stellar ? "STELLAR" : "REHEARSAL",
     activeRevision: 1, createdAt: now,
   });
   await tx.insert(payoutRevisions).values({
     id: randomUUID(), intentId, number: 1, destination: recipient.destination, grossAmount, estimatedFee: fee,
-    estimatedLocal: estimate, minimumLocal: minimum, currency: "VND", approvalThreshold: circle.approvalThreshold,
+    estimatedLocal: estimate, minimumLocal: minimum, currency: stellar ? "USDC" : "VND", approvalThreshold: circle.approvalThreshold,
     eligibleCount: paid.length, createdAt: now,
   });
   await tx.insert(events).values({ id: randomUUID(), circleId: circle.id, type: "PAYOUT_PROPOSED", createdAt: now });
@@ -86,7 +87,7 @@ export async function castPayoutVote(db: CircleDatabase, userId: string, intentI
     const remaining = revision.eligibleCount - recorded.length - 1;
     if (approvals >= revision.approvalThreshold) {
       await tx.update(payoutIntents).set({ status: "APPROVED", approvedAt: now }).where(eq(payoutIntents.id, intentId));
-      await tx.insert(jobs).values({
+      if (intent.mode === "REHEARSAL") await tx.insert(jobs).values({
         id: randomUUID(), businessKey: `payout-readiness:${revision.id}`, kind: payoutReadinessJob, targetId: revision.id,
         state: "PENDING", runAfter: now,
       }).onConflictDoNothing({ target: jobs.businessKey });
@@ -127,6 +128,7 @@ export async function payoutRehearsalView(db: CircleDatabase, circleId: string, 
     .innerJoin(members, eq(roundMembers.memberId, members.id)).where(eq(payoutVotes.revisionId, proposal.revision.id));
   return {
     id: proposal.intent.id, mode: proposal.intent.mode, status: proposal.intent.status, revision: proposal.revision.number,
+    transactionHash: proposal.intent.transactionHash,
     roundNumber: proposal.roundNumber, recipientSlot: proposal.slot,
     gross: proposal.revision.grossAmount.toString(), fee: proposal.revision.estimatedFee.toString(),
     estimate: proposal.revision.estimatedLocal.toString(), minimum: proposal.revision.minimumLocal.toString(),
