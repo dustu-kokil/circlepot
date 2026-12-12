@@ -2,10 +2,23 @@ import type { NextConfig } from "next";
 
 const config: NextConfig = {
   async headers() {
-    return ["/circles/:path*", "/api/circles/:path*", "/sign-in", "/auth/:path*"].map((source) => ({
-      source,
-      headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
-    }));
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'" },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+        ],
+      },
+      ...["/circles/:path*", "/api/circles/:path*", "/api/intents/:path*", "/sign-in", "/auth/:path*"].map((source) => ({
+        source,
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "private, no-store" },
+        ],
+      })),
+    ];
   },
 };
 

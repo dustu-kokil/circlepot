@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { circleIdSchema } from "../domain/circles/rules";
-import { authConfig, workspaceConfigured } from "./config";
+import { authConfig, authCookieOptions, workspaceConfigured } from "./config";
 import { signInPath } from "./return-path";
 
 export async function authClient() {
@@ -10,6 +10,7 @@ export async function authClient() {
   if (!config) return null;
   const cookieStore = await cookies();
   return createServerClient(config.url, config.key, {
+    cookieOptions: authCookieOptions(),
     cookies: {
       getAll: () => cookieStore.getAll(),
       setAll: (updates) => {

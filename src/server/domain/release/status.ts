@@ -1,6 +1,6 @@
 import { and, gte, lte } from "drizzle-orm";
 import { workspaceConfigured } from "../../auth/config.ts";
-import { demoStorageMode } from "../../db/demo-persistence.ts";
+import { demoEndpointEnabled, demoStorageMode } from "../../db/demo-persistence.ts";
 import { database } from "../../db/runtime.ts";
 import { runtimeCheckHours, runtimeChecks } from "../../db/schema.ts";
 import { hourlyTimeline } from "./history.ts";
@@ -32,7 +32,10 @@ export async function publicRuntimeStatus() {
   }
   const storage = demoStorageMode();
   return {
-    demo: { mode: "SIMULATION", storage, available: storage === "sqlite" || (storage === "postgres" && storageAvailable) },
+    demo: {
+      mode: "SIMULATION", storage,
+      available: demoEndpointEnabled() && (storage === "sqlite" || (storage === "postgres" && storageAvailable)),
+    },
     workspace: workspaceConfigured() ? storageAvailable ? "CONFIGURED" : "UNAVAILABLE" : "UNCONFIGURED",
     stellar: { mode: "TESTNET", ...observedState(checks.find((check) => check.service === "STELLAR")) },
     scheduler: {

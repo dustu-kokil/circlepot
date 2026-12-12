@@ -1,4 +1,4 @@
-import { ArrowUpRight, Fingerprint, LockKeyhole, ShieldCheck } from "lucide-react";
+import { ArrowUpRight, Fingerprint, LockKeyhole, ReceiptText, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { PublicFrame } from "@/components/public-frame";
 
@@ -8,6 +8,7 @@ const controls = [
   { icon: LockKeyhole, title: "Member access", description: "GitHub sign-in identifies each member. CirclePot checks membership before returning private circle details and checks the organizer role before locking terms." },
   { icon: Fingerprint, title: "Approval evidence", description: "The Testnet Soroban contract records a fixed proposal hash and requires each voting wallet to authorize its vote. The proof page links the contract and vote transactions." },
   { icon: ShieldCheck, title: "Payments and custody", description: "Workspace contributions use test USDC. CirclePot verifies confirmed transfers on Stellar Testnet. Fiat settlement remains disabled while provider and custody checks are pending." },
+  { icon: ReceiptText, title: "Public receipt links", description: "Anyone with a circle’s audit link can see its Testnet milestones and confirmed contribution hashes. A Stellar explorer can show the ledger accounts involved in those transactions." },
 ];
 
 export default function SecurityPage() {

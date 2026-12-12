@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { demoPersistence } from "@/server/db/demo-persistence";
+import { demoEndpointEnabled, demoPersistence } from "@/server/db/demo-persistence";
 import { isDemoId } from "@/server/db/demo-store";
 import { demoSessionLifetime } from "@/server/db/postgres-demo-store";
 import { DemoConflict, parseDemoCommand } from "@/server/domain/demo";
@@ -22,6 +22,7 @@ async function startSession(request: NextRequest, store: NonNullable<ReturnType<
 }
 
 export async function GET(request: NextRequest) {
+  if (!demoEndpointEnabled()) return errorResponse("Not found.", 404);
   const store = demoPersistence();
   if (!store) return errorResponse("Demo storage needs to be configured.", 503);
   const sessionId = request.cookies.get(cookieName)?.value;
@@ -34,6 +35,7 @@ function errorResponse(message: string, status: number) {
 }
 
 export async function POST(request: NextRequest) {
+  if (!demoEndpointEnabled()) return errorResponse("Not found.", 404);
   const origin = request.headers.get("origin");
   const host = request.headers.get("host");
   if (origin && (!host || ![`http://${host}`, `https://${host}`].includes(origin))) {

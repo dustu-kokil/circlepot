@@ -1,7 +1,9 @@
-import postgres from "postgres";
 import { appOrigin } from "../src/server/auth/config.ts";
+import { connectPostgres } from "../src/server/db/connection.ts";
 
 type Check = { label: string; passed: boolean; detail: string };
+const production = process.argv.includes("--production");
+const afterMigration = production || process.argv.includes("--after-migrate");
 
 function safeCode(error: unknown) {
   if (typeof error === "object" && error !== null && "code" in error &&
@@ -11,26 +13,39 @@ function safeCode(error: unknown) {
 
 function projectRef(url: URL) {
   const direct = /^(?:db\.)?([a-z0-9]{20})\.supabase\.co$/i.exec(url.hostname);
-  const pooled = url.hostname.endsWith(".pooler.supabase.com") ? /^postgres\.([a-z0-9]{20})$/i.exec(url.username) : null;
+  const poolUser = url.searchParams.get("user") ?? url.username;
+  const pooled = url.hostname.endsWith(".pooler.supabase.com") ? /^[^.]+\.([a-z0-9]{20})$/i.exec(poolUser) : null;
   return (direct || pooled)?.[1]?.toLowerCase();
 }
 
-async function checkDatabase(label: string, connection: string | undefined, expectedProject: string | undefined, requireMigration: boolean): Promise<Check> {
+async function checkDatabase(label: string, connection: string | undefined, expectedProject: string | undefined, requireMigration: boolean, checkRuntimeRole = false): Promise<Check> {
   if (!connection) return { label, passed: false, detail: "environment variable missing" };
-  let client: ReturnType<typeof postgres> | undefined;
+  let client: ReturnType<typeof connectPostgres> | undefined;
   try {
     const url = new URL(connection);
     const actualProject = projectRef(url);
     if (expectedProject && actualProject && expectedProject !== actualProject) {
       return { label, passed: false, detail: "connection belongs to a different Supabase project" };
     }
-    client = postgres(connection, { max: 1, prepare: false, connect_timeout: 6 });
+    client = connectPostgres(connection, { max: 1, connect_timeout: 6 });
     const [state] = await client<{ auth_schema: boolean; release_schema: boolean }[]>`
-      select to_regclass('auth.users') is not null as auth_schema,
-             to_regclass('circlepot.runtime_checks') is not null as release_schema
+      select exists (select from pg_tables where schemaname = 'auth' and tablename = 'users') as auth_schema,
+             (to_regclass('circlepot.runtime_checks') is not null and
+              to_regclass('circlepot.runtime_check_hours') is not null) as release_schema
     `;
     if (!state.auth_schema) return { label, passed: false, detail: "Supabase auth schema unavailable" };
     if (requireMigration && !state.release_schema) return { label, passed: false, detail: "CirclePot migrations still need applying" };
+    if (checkRuntimeRole) {
+      const [access] = await client<{ restricted: boolean; exposed: boolean }[]>`
+        select not (current_user in ('postgres', 'service_role', 'supabase_admin') or
+                    has_schema_privilege(current_user, 'circlepot', 'CREATE') or
+                    exists (select from pg_roles where rolname = current_user and (rolsuper or rolcreaterole or rolbypassrls))) as restricted,
+               exists (select from pg_roles where rolname in ('anon', 'authenticated') and
+                        has_schema_privilege(oid, 'circlepot', 'USAGE')) as exposed
+      `;
+      if (access.exposed) return { label, passed: false, detail: "anonymous or authenticated Data API role has workspace schema access" };
+      if (!access.restricted) return { label, passed: false, detail: "configure a dedicated runtime role without administrative privileges" };
+    }
     return { label, passed: true, detail: state.release_schema ? "connection and release schema reachable" : "connection and auth schema reachable" };
   } catch (error) {
     return { label, passed: false, detail: safeCode(error) };
@@ -74,11 +89,16 @@ try {
   // Keep misconfigured origins out of diagnostic output.
 }
 const results = await Promise.all([
-  checkDatabase("Migration database", process.env.DATABASE_MIGRATION_URL, expectedProject, false),
-  checkDatabase("Runtime database", process.env.DATABASE_URL, expectedProject, process.argv.includes("--after-migrate")),
+  checkDatabase("Migration database", process.env.DATABASE_MIGRATION_URL, expectedProject, afterMigration),
+  checkDatabase("Runtime database", process.env.DATABASE_URL, expectedProject, afterMigration, production),
   checkAuth(base, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY),
 ]);
-results.push({ label: "App callback origin", passed: Boolean(callback), detail: callback ?? "set APP_BASE_URL to the exact app origin" });
+results.push({
+  label: "App callback origin",
+  passed: Boolean(callback && (!production || callback.startsWith("https://"))),
+  detail: production && !callback?.startsWith("https://") ? "set APP_BASE_URL to the stable production HTTPS origin"
+    : callback ?? "set APP_BASE_URL to the exact app origin",
+});
 for (const { label, passed, detail } of results) console.log(`${passed ? "PASS" : "BLOCKED"} ${label} · ${detail}`);
 if (base && !results[2].passed) console.log(`Copy the provider callback from Supabase into the GitHub OAuth app. Expected callback: ${new URL("/auth/v1/callback", base)}`);
 if (results.some(({ passed }) => !passed)) process.exitCode = 1;

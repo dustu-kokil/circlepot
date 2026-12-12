@@ -153,14 +153,24 @@ function deploy() {
 
 async function verify() {
   const proof = sorobanProofSchema.parse(JSON.parse(readFileSync(proofFile, "utf8")));
+  let workingTreeMatches = true;
   for (const [path, hash] of Object.entries(proof.sourceSha256)) {
-    if (sha256(resolve(contractRoot, path)) !== hash) throw new Error(`${path} differs from the recorded source.`);
+    if (sha256(resolve(contractRoot, path)) === hash) continue;
+    workingTreeMatches = false;
+    if (!proof.sourceCommit) throw new Error(`${path} differs from the recorded source.`);
+    const archived = spawnSync("git", ["show", `${proof.sourceCommit}:contracts/circle-registry/${path}`], { windowsHide: true });
+    if (archived.status !== 0 || createHash("sha256").update(archived.stdout).digest("hex") !== hash) {
+      throw new Error(`The recorded source for ${path} could not be verified at ${proof.sourceCommit}.`);
+    }
   }
-  if (existsSync(wasm) && sha256(wasm) !== proof.wasmSha256) throw new Error("The local WASM differs from the recorded build.");
+  if (workingTreeMatches && existsSync(wasm) && sha256(wasm) !== proof.wasmSha256) {
+    throw new Error("The local WASM differs from the recorded build.");
+  }
   requireSuccess(stellar(["contract", "fetch", "--network", "testnet", "--id", proof.contractId, "--out-file", fetched]), "Fetch deployed WASM");
   if (sha256(fetched) !== proof.wasmSha256) throw new Error("The fetched WASM differs from the recorded hash.");
   const { latestLedger } = await readTestnetProof(proof);
-  console.log(`PASS source hashes, deployed WASM, and Testnet quorum at ledger ${latestLedger}.`);
+  const source = workingTreeMatches ? "working tree" : `archived source ${proof.sourceCommit}`;
+  console.log(`PASS ${source}, deployed WASM, and Testnet quorum at ledger ${latestLedger}.`);
 }
 
 mkdirSync(work, { recursive: true });

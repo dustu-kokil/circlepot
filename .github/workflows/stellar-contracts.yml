@@ -19,7 +19,7 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: "1.94.0"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - run: rustup toolchain install 1.94.0 --profile minimal --target wasm32v1-none

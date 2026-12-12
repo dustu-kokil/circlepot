@@ -16,6 +16,7 @@ export const sorobanProofSchema = z.object({
   wasmSha256: hashSchema,
   rustVersion: z.string().min(1),
   sourceSha256: z.record(z.enum(["Cargo.toml", "Cargo.lock", "src/lib.rs", "src/tests.rs"]), hashSchema),
+  sourceCommit: z.string().regex(/^[a-f0-9]{40}$/).optional(),
 }).refine(({ members, threshold, deploymentTransaction, proposalTransaction, voteTransactions }) =>
   new Set(members).size === members.length && threshold <= members.length && threshold > members.length / 2 &&
   voteTransactions.length === threshold && new Set([deploymentTransaction, proposalTransaction, ...voteTransactions]).size === threshold + 2,

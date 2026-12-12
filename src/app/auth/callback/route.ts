@@ -16,6 +16,6 @@ export async function GET(request: NextRequest) {
   response.cookies.set(authReturnCookie, "", {
     path: "/auth/callback", maxAge: 0, httpOnly: true, sameSite: "lax", secure: origin.startsWith("https:"),
   });
-  response.headers.set("Cache-Control", "no-store");
+  response.headers.set("Cache-Control", "private, no-store");
   return response;
 }
