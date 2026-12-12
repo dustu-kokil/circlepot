@@ -207,7 +207,11 @@ The deployment guide covers Vercel environment variables, the restricted applica
 - **Payment and approval integrity.** Reconciliation credits matching confirmed Testnet transfers once. The Soroban demo checks voter authorization and membership and rejects duplicate votes and votes for changed terms.
 - **Public evidence and settlement.** An audit link exposes confirmed transaction references and selected milestones. Workspace payouts remain rehearsals while the Gaian and custody signing integrations are being verified.
 
-[Security architecture](docs/architecture.md) · [Release verification](docs/verification-and-demo.md)
+[Security policy](SECURITY.md) · [Security architecture](docs/architecture.md) · [Release verification](docs/verification-and-demo.md)
+
+## License and community
+
+CirclePot is released under the [MIT License](LICENSE). Participation in this project is governed by the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Thank you
 
