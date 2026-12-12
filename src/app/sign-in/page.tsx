@@ -1,6 +1,7 @@
 import { ArrowLeft, ArrowRight, CircleAlert, Github } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ThemeSelect } from "@/components/theme-select";
 import { AppBrand } from "@/components/app-brand";
 import { CircleFlowArt } from "@/components/circle-flow-art";
 import { workspaceConfigured } from "@/server/auth/config";
@@ -10,7 +11,7 @@ import { signInWithGitHub } from "./actions";
 import { SignInPanels } from "./sign-in-panels";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Sign in · CirclePot" };
+export const metadata = { title: "Sign in Â· CirclePot" };
 
 export default async function SignInPage({ searchParams }: {
   searchParams: Promise<{ next?: string; error?: string }>;
@@ -24,17 +25,17 @@ export default async function SignInPage({ searchParams }: {
     <div className="public-site sign-in-site">
       <header className="site-boundary sign-in-header">
         <Link className="site-button site-button-outline" href="/"><ArrowLeft size={16} /> Home</Link>
-        <AppBrand />
+        <div className="sign-in-tools"><ThemeSelect /><AppBrand /></div>
       </header>
       <main className="site-boundary sign-in-layout">
         <SignInPanels artwork={<CircleFlowArt />}>
           <section className="sign-in-panel" aria-labelledby="sign-in-title">
             <p className="site-network"><span /> Stellar Testnet</p>
             <h1 id="sign-in-title">Sign in to CirclePot</h1>
-            <p className="sign-in-description">{next.includes("/join?") ? "Continue with GitHub to accept your circle invitation." : "Create a savings circle or join one you’ve been invited to."}</p>
+            <p className="sign-in-description">{next.includes("/join?") ? "Continue with GitHub to accept your circle invitation." : "Create a savings circle or join one youâ€™ve been invited to."}</p>
             {configured ? (
               <form className="sign-in-form" action={signInWithGitHub}>
-                {query.error && <p className="sign-in-error" role="alert"><CircleAlert size={17} aria-hidden="true" /> <span>GitHub sign-in didn’t complete. Try again.</span></p>}
+                {query.error && <p className="sign-in-error" role="alert"><CircleAlert size={17} aria-hidden="true" /> <span>GitHub sign-in didnâ€™t complete. Try again.</span></p>}
                 <input type="hidden" name="next" value={next} />
                 <button className="site-button site-button-ink" type="submit"><Github size={19} aria-hidden="true" /> Continue with GitHub</button>
               </form>

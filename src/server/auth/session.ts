@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -24,14 +25,14 @@ export async function authClient() {
   });
 }
 
-export async function currentUserId() {
+export const currentUserId = cache(async () => {
   const client = workspaceConfigured() ? await authClient() : null;
   if (!client) return null;
   const { data, error } = await client.auth.getClaims();
   if (error) return null;
   const user = circleIdSchema.safeParse(data?.claims?.sub);
   return user.success ? user.data : null;
-}
+});
 
 export async function requirePageUser(next: string) {
   const userId = await currentUserId();

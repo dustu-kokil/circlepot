@@ -31,7 +31,8 @@ async function checkDatabase(label: string, connection: string | undefined, expe
     const [state] = await client<{ auth_schema: boolean; release_schema: boolean }[]>`
       select exists (select from pg_tables where schemaname = 'auth' and tablename = 'users') as auth_schema,
              (to_regclass('circlepot.runtime_checks') is not null and
-              to_regclass('circlepot.runtime_check_hours') is not null) as release_schema
+              to_regclass('circlepot.runtime_check_hours') is not null
+              and exists (select from information_schema.columns where table_schema = 'circlepot' and table_name = 'circles' and column_name = 'audit_listed')) as release_schema
     `;
     if (!state.auth_schema) return { label, passed: false, detail: "Supabase auth schema unavailable" };
     if (requireMigration && !state.release_schema) return { label, passed: false, detail: "CirclePot migrations still need applying" };

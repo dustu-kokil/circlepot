@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { bigint, boolean, index, integer, jsonb, pgSchema, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { initialReminders, type EmailReminders } from "../domain/workspace/profile.ts";
 import type { DemoState } from "../domain/demo.ts";
 
 const privateSchema = pgSchema("circlepot");
@@ -7,6 +8,8 @@ const clock = (name: string) => timestamp(name, { withTimezone: true, mode: "dat
 
 export const profiles = privateSchema.table("profiles", {
   userId: uuid("user_id").primaryKey(),
+  emailReminders: jsonb("email_reminders").$type<EmailReminders>().notNull().default(initialReminders),
+  passportSlug: text("passport_slug").unique(),
   createdAt: clock("created_at").notNull(),
 });
 
@@ -15,6 +18,7 @@ export const circles = privateSchema.table("circles", {
   organizerId: uuid("organizer_id").notNull().references(() => profiles.userId),
   name: text("name").notNull(),
   auditSlug: text("audit_slug").notNull().unique(),
+  auditListed: boolean("audit_listed").notNull().default(false),
   memberCount: integer("member_count").notNull(),
   contribution: bigint("contribution_stroops", { mode: "bigint" }).notNull(),
   period: text("period", { enum: ["WEEKLY", "MONTHLY"] }).notNull(),

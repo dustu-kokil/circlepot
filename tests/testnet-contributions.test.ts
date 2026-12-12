@@ -12,6 +12,7 @@ import { createCircleSchema, demoDestination } from "../src/server/domain/circle
 import { CircleService } from "../src/server/domain/circles/service.ts";
 import { roundDeadlines } from "../src/server/domain/contributions/deadlines.ts";
 import { attachWallet } from "../src/server/domain/contributions/ledger.ts";
+import { isWaitingForMyVote, workspaceApprovals } from "../src/server/domain/workspace/approvals.ts";
 import { runTestnetTick } from "../src/server/domain/contributions/runner.ts";
 import {
   circleTestnetIssuer, HorizonTestnet, type IncomingStellarPayment, type StellarHead, type StellarPage, type WalletInspection,
@@ -162,6 +163,8 @@ test("reconciles testnet payments and records one payout rehearsal without relea
     assert.equal(proposal.mode, "REHEARSAL");
     assert.equal(proposal.gross, "600000000");
     assert.equal(proposal.recipientSlot, 1);
+    assert.deepEqual(await workspaceApprovals(db, randomUUID()), []);
+    assert.equal((await workspaceApprovals(db, people[0])).filter(isWaitingForMyVote).length, 1);
     const approve = { revision: proposal.revision, decision: "APPROVE" } as const;
     await assert.rejects(service.votePayout(randomUUID(), proposal.id, approve), { code: "NOT_FOUND" });
     await assert.rejects(service.votePayout(people[0], proposal.id, { ...approve, revision: 999 }), { code: "PAYOUT_STALE" });
