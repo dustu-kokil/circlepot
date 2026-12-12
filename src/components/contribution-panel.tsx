@@ -1,5 +1,6 @@
 import { ArrowUpRight, Check, Coins, Wallet } from "lucide-react";
 import { formatUsdc } from "@/lib/stellar-amount";
+import { testnetTransactionUrl } from "@/lib/testnet-links";
 import type { contributionView } from "@/server/domain/contributions/ledger";
 import { ContributionFeedback } from "./contribution-feedback";
 import { PaymentInstructions, RefreshPaymentStatus } from "./payment-instructions";
@@ -8,13 +9,9 @@ type Ledger = Awaited<ReturnType<typeof contributionView>>;
 const dateTime = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
 const exceptionLabels = {
   MATCHED: "Matched", DUPLICATE: "Additional payment", WRONG_ASSET: "Wrong asset or issuer",
-  WRONG_AMOUNT: "Wrong amount", MISSING_MEMO: "Missing text memo", UNKNOWN_MEMO: "Unknown memo",
+  WRONG_AMOUNT: "Wrong amount", WRONG_SENDER: "Unexpected sender wallet", MISSING_MEMO: "Missing text memo", UNKNOWN_MEMO: "Unknown memo",
   OUT_OF_WINDOW: "Outside the contribution window", ROUND_CLOSED: "Round closed for contributions",
 };
-
-function transactionLink(hash: string) {
-  return `https://stellar.expert/explorer/testnet/tx/${hash}`;
-}
 
 function setupText(reason: string | null) {
   switch (reason) {
@@ -27,11 +24,11 @@ function setupText(reason: string | null) {
   }
 }
 
-export function ContributionPanel({ ledger, payoutStatus }: { ledger: Ledger; payoutStatus?: string }) {
+export function ContributionPanel({ circleId, ledger, payoutStatus, payoutHash }: { circleId: string; ledger: Ledger; payoutStatus?: string; payoutHash?: string | null }) {
   const { round } = ledger;
   const feedback = <ContributionFeedback round={round?.number ?? null} hash={round?.own?.hash ?? null}
-    exceptions={round?.exceptions.map(({ id }) => id) ?? []} status={round?.status ?? null}
-    payoutStatus={payoutStatus ?? null} setupReason={ledger.setupReason} />;
+    exceptions={round?.exceptions.map(({ id, hash }) => ({ id, hash })) ?? []} status={round?.status ?? null}
+    payoutStatus={payoutStatus ?? null} payoutHash={payoutHash ?? null} setupReason={ledger.setupReason} />;
   if (!round) {
     return (
       <section className="card" aria-labelledby="wallet-title">
@@ -64,10 +61,11 @@ export function ContributionPanel({ ledger, payoutStatus }: { ledger: Ledger; pa
             : "The latest Stellar check could not complete. CirclePot will retry."}
         </p>}
         {round.own?.hash ? (
-          <a className="button button-secondary" href={transactionLink(round.own.hash)} target="_blank" rel="noreferrer">
+          <a className="button button-secondary" href={testnetTransactionUrl(round.own.hash)} target="_blank" rel="noreferrer">
             <Check size={16} /> View your confirmed payment <ArrowUpRight size={15} />
           </a>
-        ) : open && round.own && !ledger.setupReason && <PaymentInstructions address={round.address} issuer={round.issuer} memo={round.own.memo} amount={formatUsdc(round.own.amount)} />}
+        ) : open && round.own && !ledger.setupReason && <PaymentInstructions key={round.number} circleId={circleId} source={round.own.address}
+          address={round.address} issuer={round.issuer} memo={round.own.memo} amount={formatUsdc(round.own.amount)} />}
       </div>
       {round.exceptions.length > 0 && (
         <div className="workspace-action">
@@ -76,13 +74,13 @@ export function ContributionPanel({ ledger, payoutStatus }: { ledger: Ledger; pa
             {round.exceptions.map((payment) => (
               <li key={payment.id}>
                 <span><strong>{exceptionLabels[payment.outcome]}</strong><small>{formatUsdc(payment.amount)} {payment.assetCode ?? "XLM"} · {dateTime.format(new Date(payment.closedAt))} UTC</small></span>
-                <a className="button button-secondary" href={transactionLink(payment.hash)} target="_blank" rel="noreferrer">Transaction <ArrowUpRight size={14} /></a>
+                <a className="button button-secondary" href={testnetTransactionUrl(payment.hash)} target="_blank" rel="noreferrer">Transaction <ArrowUpRight size={14} /></a>
               </li>
             ))}
           </ul>
         </div>
       )}
-      <div className="workspace-action"><RefreshPaymentStatus auto={open} /></div>
+      <div className="workspace-action"><RefreshPaymentStatus auto={open || round.status === "FUNDED"} /></div>
     </section>
   );
 }

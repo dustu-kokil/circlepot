@@ -7,15 +7,16 @@ import { useState, type FormEvent } from "react";
 import { useActionFeedback } from "./action-feedback";
 import { readError, submitCircle } from "@/lib/workspace-request";
 import { invitePath } from "@/server/auth/return-path";
-import { demoDestination } from "@/server/domain/circles/rules";
+import { StellarWallet } from "./stellar-wallet";
 
 type Invite = { token: string; expiresAt: string };
 
-function DestinationConfirmation() {
+function DestinationConfirmation({ address }: { address: string | null }) {
+  if (!address) return <StellarWallet address={null} />;
   return (
     <label className="workspace-confirmation">
-      <input type="checkbox" name="destination" value={demoDestination} required />
-      <span><strong>Confirm the Vietnam demo destination</strong><small>This sample destination uses fictional details.</small></span>
+      <input type="checkbox" name="walletConfirmed" required />
+      <span><strong>Use my verified Stellar Testnet wallet</strong><small><code>{address}</code></small></span>
     </label>
   );
 }
@@ -47,7 +48,7 @@ function InviteLink({ circleId, invitation }: { circleId: string; invitation: In
   );
 }
 
-export function CircleCreateForm() {
+export function CircleCreateForm({ address }: { address: string | null }) {
   const [pending, setPending] = useState(false);
   const notify = useActionFeedback();
   const [error, setError] = useState("");
@@ -67,7 +68,7 @@ export function CircleCreateForm() {
         graceDays: Number(form.get("graceDays")),
         period: form.get("period"),
         timeZone: form.get("timeZone"),
-        destination: form.get("destination"),
+        destination: address,
       }));
       notify({ tone: "success", title: "Circle created", detail: "Share the invitation to fill the member slots." });
     } catch (cause) {
@@ -100,15 +101,15 @@ export function CircleCreateForm() {
       <label>Time zone<input name="timeZone" defaultValue="Asia/Ho_Chi_Minh" maxLength={64} required /></label>
       <div className="form-wide">
         <p className="workspace-description">Approvals require a strict majority. You take the first payout slot, and invited members fill the remaining slots as they join.</p>
-        <DestinationConfirmation />
+        <DestinationConfirmation address={address} />
       </div>
       {error && <p className="notice notice-error form-wide">{error}</p>}
-      <div className="form-wide"><button type="submit" className="button button-primary" disabled={pending}>{pending ? "Creating circle…" : "Create circle"} <ArrowRight size={16} /></button></div>
+      <div className="form-wide"><button type="submit" className="button button-primary" disabled={pending || !address}>{pending ? "Creating circle…" : "Create circle"} <ArrowRight size={16} /></button></div>
     </form>
   );
 }
 
-export function CircleJoinForm({ circleId, token }: { circleId: string; token: string }) {
+export function CircleJoinForm({ circleId, token, address }: { circleId: string; token: string; address: string | null }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const notify = useActionFeedback();
@@ -116,11 +117,10 @@ export function CircleJoinForm({ circleId, token }: { circleId: string; token: s
 
   async function join(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
     setPending(true);
     setError("");
     try {
-      await submitCircle(`/api/circles/${circleId}/join`, { token, destination: form.get("destination") });
+      await submitCircle(`/api/circles/${circleId}/join`, { token, destination: address });
       notify({ tone: "success", title: "Joined the circle" });
       router.replace(`/circles/${circleId}`);
     } catch (cause) {
@@ -133,9 +133,9 @@ export function CircleJoinForm({ circleId, token }: { circleId: string; token: s
 
   return (
     <form className="workspace-action" onSubmit={join}>
-      <DestinationConfirmation />
+      <DestinationConfirmation address={address} />
       {error && <p className="notice notice-error">{error}</p>}
-      <button className="button button-primary" type="submit" disabled={pending}>{pending ? "Joining circle…" : "Accept terms and join"} <ArrowRight size={16} /></button>
+      <button className="button button-primary" type="submit" disabled={pending || !address}>{pending ? "Joining circle…" : "Accept terms and join"} <ArrowRight size={16} /></button>
     </form>
   );
 }
@@ -188,4 +188,23 @@ export function CircleOrganizerActions({ circleId, isFull }: { circleId: string;
       )}
     </div>
   );
+}
+
+export function CircleWalletUpdate({ circleId }: { circleId: string }) {
+  const router = useRouter();
+  const notify = useActionFeedback();
+  const [pending, setPending] = useState(false);
+  async function bind() {
+    setPending(true);
+    try {
+      await submitCircle(`/api/circles/${circleId}/wallet`, {});
+      notify({ tone: "success", title: "Circle wallet updated" });
+      router.refresh();
+    } catch (cause) {
+      notify({ tone: "error", title: "Circle wallet could not be updated", detail: readError(cause) });
+    } finally {
+      setPending(false);
+    }
+  }
+  return <button className="site-button site-button-outline" type="button" disabled={pending} onClick={() => void bind()}>Use my verified wallet</button>;
 }

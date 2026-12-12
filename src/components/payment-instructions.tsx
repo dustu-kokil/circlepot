@@ -1,9 +1,12 @@
 "use client";
 
 import { useActionFeedback } from "./action-feedback";
-import { Copy, RefreshCw } from "lucide-react";
+import { Copy, RefreshCw, Wallet } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
+import { testnetPassphrase } from "@/lib/testnet-links";
+import { readError, submitCircle } from "@/lib/workspace-request";
+import { openTestnetWallet } from "./stellar-wallet";
 
 function CopyField({ label, value }: { label: string; value: string }) {
   const notify = useActionFeedback();
@@ -30,13 +33,54 @@ function CopyField({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function PaymentInstructions({ address, issuer, memo, amount }: { address: string; issuer: string; memo: string; amount: string }) {
+export function PaymentInstructions({ circleId, source, address, issuer, memo, amount }: {
+  circleId: string; source: string | null; address: string; issuer: string; memo: string; amount: string;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const router = useRouter();
+  const notify = useActionFeedback();
+
+  async function pay() {
+    setBusy(true);
+    try {
+      const { freighter, address } = await openTestnetWallet();
+      if (address !== source) throw new Error("Select the wallet locked to this circle in Freighter.");
+      const path = `/api/circles/${circleId}/payment`;
+      const prepared = await submitCircle<{ xdr: string; address: string }>(`${path}/prepare`, {});
+      if (prepared.address !== address) throw new Error("The prepared payment uses a different wallet. Refresh the circle.");
+      const signed = await freighter.signTransaction(prepared.xdr, { address, networkPassphrase: testnetPassphrase });
+      if (signed.error || !signed.signedTxXdr || signed.signerAddress !== address) throw new Error("Approve the payment in the selected wallet to continue.");
+      const receipt = await submitCircle<{ hash: string; confirmed: boolean }>(`${path}/submit`, { xdr: signed.signedTxXdr });
+      if (receipt.confirmed) setSent(true);
+      notify({
+        tone: receipt.confirmed ? "success" : "error",
+        title: receipt.confirmed ? "Payment confirmed on Testnet" : "Payment failed on Testnet",
+        detail: receipt.confirmed ? "The circle will update after reconciling the ledger." : "Stellar recorded a failed transaction.",
+        transactionHash: receipt.hash,
+      });
+      router.refresh();
+    } catch (cause) {
+      notify({ tone: "error", title: "Payment could not complete", detail: readError(cause) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="payment-instructions">
-      <p className="workspace-description">Send exactly <strong>{amount} USDC</strong> from a Stellar Testnet wallet. Enter the text memo so the payment is assigned to you.</p>
-      <CopyField label="Circle address" value={address} />
-      <CopyField label="Your text memo" value={memo} />
-      <CopyField label="USDC issuer" value={issuer} />
+      {!source ? <p>This older circle has no verified wallet for your slot. Contact the circle operator before sending funds.</p> : <>
+        <p className="workspace-description">Pay exactly <strong>{amount} test USDC</strong> from your verified circle wallet.</p>
+        <button className="button button-primary" type="button" disabled={busy || sent} onClick={() => void pay()}>
+          <Wallet size={16} /> {sent ? "Confirmed on Stellar" : busy ? "Waiting for payment…" : "Pay with Stellar wallet"}
+        </button>
+        <details>
+          <summary>Payment details</summary>
+          <CopyField label="Circle address" value={address} />
+          <CopyField label="Your text memo" value={memo} />
+          <CopyField label="USDC issuer" value={issuer} />
+        </details>
+      </>}
     </div>
   );
 }

@@ -10,6 +10,9 @@ export const profiles = privateSchema.table("profiles", {
   userId: uuid("user_id").primaryKey(),
   emailReminders: jsonb("email_reminders").$type<EmailReminders>().notNull().default(initialReminders),
   passportSlug: text("passport_slug").unique(),
+  testnetAddress: text("testnet_address"),
+  walletChallenge: text("wallet_challenge"),
+  walletChallengeExpiresAt: clock("wallet_challenge_expires_at"),
   createdAt: clock("created_at").notNull(),
 });
 
@@ -36,7 +39,7 @@ export const members = privateSchema.table("members", {
   circleId: uuid("circle_id").notNull().references(() => circles.id),
   userId: uuid("user_id").notNull().references(() => profiles.userId),
   slot: integer("slot").notNull(),
-  destination: text("destination", { enum: ["vietqr-demo"] }).notNull(),
+  destination: text("destination").notNull(),
   destinationConfirmedAt: clock("destination_confirmed_at").notNull(),
   destinationLockedAt: clock("destination_locked_at"),
 }, (table) => [
@@ -62,7 +65,7 @@ export const events = privateSchema.table("events", {
   actorId: uuid("actor_id").references(() => profiles.userId),
   type: text("type", { enum: [
     "CIRCLE_CREATED", "MEMBER_JOINED", "CIRCLE_STARTED", "WALLET_READY", "PAYMENT_MATCHED", "ROUND_LATE", "ROUND_HELD", "ROUND_FUNDED",
-    "PAYOUT_PROPOSED", "PAYOUT_VOTED", "PAYOUT_APPROVED", "PAYOUT_DECLINED", "PAYOUT_BLOCKED",
+    "PAYOUT_PROPOSED", "PAYOUT_VOTED", "PAYOUT_APPROVED", "PAYOUT_DECLINED", "PAYOUT_BLOCKED", "PAYOUT_SETTLED",
   ] }).notNull(),
   createdAt: clock("created_at").notNull(),
 }, (table) => [index("events_circle_time_idx").on(table.circleId, table.createdAt)]);
@@ -115,13 +118,15 @@ export const roundMembers = privateSchema.table("round_members", {
   walletId: uuid("wallet_id").notNull().references(() => wallets.id),
   memo: text("memo").notNull(),
   expectedAmount: bigint("expected_stroops", { mode: "bigint" }).notNull(),
+  paymentXdr: text("payment_xdr"),
+  paymentExpiresAt: clock("payment_expires_at"),
 }, (table) => [
   uniqueIndex("round_members_round_member_key").on(table.roundId, table.memberId),
   uniqueIndex("round_members_wallet_memo_key").on(table.walletId, table.memo),
 ]);
 
 export const paymentOutcomes = [
-  "MATCHED", "DUPLICATE", "WRONG_ASSET", "WRONG_AMOUNT", "MISSING_MEMO", "UNKNOWN_MEMO", "OUT_OF_WINDOW", "ROUND_CLOSED",
+  "MATCHED", "DUPLICATE", "WRONG_ASSET", "WRONG_AMOUNT", "WRONG_SENDER", "MISSING_MEMO", "UNKNOWN_MEMO", "OUT_OF_WINDOW", "ROUND_CLOSED",
 ] as const;
 export type PaymentOutcome = (typeof paymentOutcomes)[number];
 
@@ -149,8 +154,12 @@ export const payoutIntents = privateSchema.table("payout_intents", {
   id: uuid("id").primaryKey(),
   roundId: uuid("round_id").notNull().unique().references(() => rounds.id),
   recipientMemberId: uuid("recipient_member_id").notNull().references(() => members.id),
-  mode: text("mode", { enum: ["REHEARSAL"] }).notNull(),
-  status: text("status", { enum: ["AWAITING_APPROVAL", "APPROVED", "DECLINED", "BLOCKED"] }).notNull(),
+  mode: text("mode", { enum: ["REHEARSAL", "STELLAR"] }).notNull(),
+  status: text("status", { enum: ["AWAITING_APPROVAL", "APPROVED", "DECLINED", "BLOCKED", "SETTLED"] }).notNull(),
+  transactionHash: text("transaction_hash").unique(),
+  settledAt: clock("settled_at"),
+  paymentXdr: text("payment_xdr"),
+  paymentExpiresAt: clock("payment_expires_at"),
   activeRevision: integer("active_revision").notNull(),
   createdAt: clock("created_at").notNull(),
   approvedAt: clock("approved_at"),
@@ -161,12 +170,12 @@ export const payoutRevisions = privateSchema.table("payout_revisions", {
   id: uuid("id").primaryKey(),
   intentId: uuid("intent_id").notNull().references(() => payoutIntents.id),
   number: integer("revision_number").notNull(),
-  destination: text("destination", { enum: ["vietqr-demo"] }).notNull(),
+  destination: text("destination").notNull(),
   grossAmount: bigint("gross_stroops", { mode: "bigint" }).notNull(),
   estimatedFee: bigint("estimated_fee_stroops", { mode: "bigint" }).notNull(),
   estimatedLocal: bigint("estimated_local_minor", { mode: "bigint" }).notNull(),
   minimumLocal: bigint("minimum_local_minor", { mode: "bigint" }).notNull(),
-  currency: text("currency", { enum: ["VND"] }).notNull(),
+  currency: text("currency", { enum: ["VND", "USDC"] }).notNull(),
   approvalThreshold: integer("approval_threshold").notNull(),
   eligibleCount: integer("eligible_count").notNull(),
   createdAt: clock("created_at").notNull(),

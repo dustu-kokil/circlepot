@@ -11,6 +11,7 @@ const statusCopy = {
   APPROVED: "Approved · readiness check queued",
   DECLINED: "Declined · approval threshold cannot be reached",
   BLOCKED: "Approved · sandbox settlement unavailable",
+  SETTLED: "Testnet payout confirmed",
 };
 
 export function PayoutRehearsal({ proposal }: { proposal: Proposal | null }) {

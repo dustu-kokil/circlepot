@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, lt, or } from "drizzle-orm";
 import { z } from "zod";
 import type { CircleDatabase } from "../../db/runtime.ts";
-import { circles, contributions, events, ledgerPayments, members, roundMembers, rounds } from "../../db/schema.ts";
+import { circles, contributions, events, ledgerPayments, members, payoutIntents, payoutRevisions, roundMembers, rounds } from "../../db/schema.ts";
 
 const pageSize = 20;
 const publicMilestones = [
@@ -25,14 +25,14 @@ type PrivateAuditRow = {
   id: string;
   at: Date;
   evidence: { type: "MILESTONE"; milestone: Milestone } |
-    { type: "STELLAR_CONTRIBUTION"; amount: string; slot: number; round: number; transactionHash: string };
+    { type: "STELLAR_CONTRIBUTION" | "STELLAR_PAYOUT"; amount: string; slot: number; round: number; transactionHash: string };
 };
 
 export async function publicTestnetAudit(db: CircleDatabase, slug: string, before?: Cursor) {
   const [circle] = await db.select({ id: circles.id }).from(circles)
     .where(and(eq(circles.auditSlug, slug), eq(circles.mode, "TESTNET")));
   if (!circle) return null;
-  const [payments, milestones] = await Promise.all([
+  const [payments, milestones, settlements] = await Promise.all([
     db.select({
       id: ledgerPayments.id, at: ledgerPayments.ledgerClosedAt, amount: ledgerPayments.amount,
       slot: members.slot, round: rounds.number, transactionHash: ledgerPayments.hash,
@@ -48,12 +48,23 @@ export async function publicTestnetAudit(db: CircleDatabase, slug: string, befor
         eq(events.circleId, circle.id), inArray(events.type, publicMilestones),
         before ? or(lt(events.createdAt, before.at), and(eq(events.createdAt, before.at), lt(events.id, before.id))) : undefined,
       )).orderBy(desc(events.createdAt), desc(events.id)).limit(pageSize + 1),
+    db.select({
+      id: payoutIntents.id, at: payoutIntents.settledAt, amount: payoutRevisions.grossAmount,
+      slot: members.slot, round: rounds.number, transactionHash: payoutIntents.transactionHash,
+    }).from(payoutIntents).innerJoin(rounds, eq(rounds.id, payoutIntents.roundId))
+      .innerJoin(members, eq(payoutIntents.recipientMemberId, members.id))
+      .innerJoin(payoutRevisions, and(eq(payoutRevisions.intentId, payoutIntents.id), eq(payoutRevisions.number, payoutIntents.activeRevision)))
+      .where(and(eq(rounds.circleId, circle.id), eq(payoutIntents.status, "SETTLED"),
+        before ? or(lt(payoutIntents.settledAt, before.at), and(eq(payoutIntents.settledAt, before.at), lt(payoutIntents.id, before.id))) : undefined,
+      )).orderBy(desc(payoutIntents.settledAt), desc(payoutIntents.id)).limit(pageSize + 1),
   ]);
 
   const rows: PrivateAuditRow[] = [
     ...payments.map(({ id, at, amount, slot, round, transactionHash }) => ({
       id, at, evidence: { type: "STELLAR_CONTRIBUTION" as const, amount: amount.toString(), slot, round, transactionHash },
     })),
+    ...settlements.flatMap(({ id, at, amount, slot, round, transactionHash }) => at && transactionHash
+      ? [{ id, at, evidence: { type: "STELLAR_PAYOUT" as const, amount: amount.toString(), slot, round, transactionHash } }] : []),
     ...milestones.flatMap(({ id, at, milestone }) => {
       const code = publicMilestones.find((code) => code === milestone);
       return code ? [{ id, at, evidence: { type: "MILESTONE" as const, milestone: code } }] : [];
@@ -64,7 +75,7 @@ export async function publicTestnetAudit(db: CircleDatabase, slug: string, befor
   const last = rows.length > pageSize ? page.at(-1) : undefined;
   return {
     mode: "STELLAR_TESTNET" as const,
-    settlement: "REHEARSAL_ONLY" as const,
+    settlement: "STELLAR_TESTNET" as const,
     evidence: page.map(({ at, evidence }) => ({ at: at.toISOString(), ...evidence })),
     next: last ? Buffer.from(`${last.at.toISOString()}|${last.id}`).toString("base64url") : null,
   };

@@ -17,7 +17,7 @@ export function PayoutVoteActions({ intentId, revision }: { intentId: string; re
     startTransition(async () => {
       try {
         await submitCircle(`/api/intents/${intentId}/vote`, { revision, decision });
-        notify({ tone: "success", title: decision === "APPROVE" ? "Approval recorded" : "Rejection recorded", detail: "Your vote applies to the payout rehearsal." });
+        notify({ tone: "success", title: decision === "APPROVE" ? "Approval recorded" : "Rejection recorded", detail: "Your vote applies to this payout proposal." });
         router.refresh();
       } catch (cause) {
         const message = readError(cause);
@@ -31,8 +31,8 @@ export function PayoutVoteActions({ intentId, revision }: { intentId: string; re
     <div className="workspace-action">
       {error && <p className="notice notice-error">{error}</p>}
       <div className="intro-actions">
-        <button className="button button-primary" type="button" disabled={pending} onClick={() => vote("APPROVE")}>Approve rehearsal</button>
-        <button className="button button-secondary" type="button" disabled={pending} onClick={() => vote("REJECT")}>Reject rehearsal</button>
+        <button className="button button-primary" type="button" disabled={pending} onClick={() => vote("APPROVE")}>Approve payout</button>
+        <button className="button button-secondary" type="button" disabled={pending} onClick={() => vote("REJECT")}>Reject payout</button>
       </div>
     </div>
   );

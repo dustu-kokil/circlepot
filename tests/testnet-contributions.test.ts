@@ -2,18 +2,20 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
-import { Keypair, Networks } from "@stellar/stellar-sdk";
+import { Keypair, Networks, Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import * as schema from "../src/server/db/schema.ts";
 import { publicTestnetAudit, readAuditCursor } from "../src/server/domain/audit/public-audit.ts";
-import { createCircleSchema, demoDestination } from "../src/server/domain/circles/rules.ts";
+import { createCircleSchema } from "../src/server/domain/circles/rules.ts";
 import { CircleService } from "../src/server/domain/circles/service.ts";
 import { roundDeadlines } from "../src/server/domain/contributions/deadlines.ts";
 import { attachWallet } from "../src/server/domain/contributions/ledger.ts";
 import { isWaitingForMyVote, workspaceApprovals } from "../src/server/domain/workspace/approvals.ts";
 import { runTestnetTick } from "../src/server/domain/contributions/runner.ts";
+import { preparePayment, submitPayment } from "../src/server/domain/contributions/payment.ts";
+import { prepareStellarPayout, recordStellarPayout } from "../src/server/domain/payouts/stellar.ts";
 import {
   circleTestnetIssuer, HorizonTestnet, type IncomingStellarPayment, type StellarHead, type StellarPage, type WalletInspection,
 } from "../src/server/integrations/stellar/horizon.ts";
@@ -78,7 +80,7 @@ test("Horizon adapter verifies testnet reserve and exact issuer and deduplicates
   assert.equal(page.entries[0].payment?.amount, amount);
 });
 
-test("reconciles testnet payments and records one payout rehearsal without releasing the pot", async () => {
+test("verifies contributions and settles an approved round only after an exact Stellar receipt", async () => {
   const engine = new PGlite();
   try {
     await engine.exec("CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);");
@@ -86,13 +88,17 @@ test("reconciles testnet payments and records one payout rehearsal without relea
     await migrate(db, { migrationsFolder: "./drizzle" });
     const service = new CircleService(db);
     const people = [randomUUID(), randomUUID(), randomUUID()];
-    for (const id of people) await engine.query("INSERT INTO auth.users(id) VALUES ($1)", [id]);
+    const keys = people.map(() => Keypair.random());
+    for (const [index, id] of people.entries()) {
+      await engine.query("INSERT INTO auth.users(id) VALUES ($1)", [id]);
+      await db.insert(schema.profiles).values({ userId: id, testnetAddress: keys[index].publicKey(), createdAt: new Date() });
+    }
     const circle = await service.create(people[0], createCircleSchema.parse({
       name: "Ledger test", memberCount: 3, contribution: "20", period: "WEEKLY",
-      timeZone: "UTC", graceDays: 1, approvalThreshold: 2, destination: demoDestination,
+      timeZone: "UTC", graceDays: 1, approvalThreshold: 2, destination: keys[0].publicKey(),
     }));
-    for (const person of people.slice(1)) {
-      await service.join(person, circle.id, { token: circle.invitation.token, destination: demoDestination });
+    for (const index of [1, 2]) {
+      await service.join(people[index], circle.id, { token: circle.invitation.token, destination: keys[index].publicKey() });
     }
     await service.start(people[0], circle.id);
     let readiness: WalletInspection = { ready: false, code: "TRUSTLINE_NOT_READY" };
@@ -127,25 +133,56 @@ test("reconciles testnet payments and records one payout rehearsal without relea
     assert.ok(memoA && memoB && memoC);
     assert.equal(new Set([memoA, memoB, memoC]).size, 3);
     assert.ok(!JSON.stringify(linh).includes(memoA));
+    const receipts = new Map<string, { hash: string; successful: boolean; memo_type: string }>();
+    const horizon = new HorizonTestnet("https://testnet.example", async (input, init) => {
+      const path = new URL(input.toString()).pathname;
+      if (path === "/") return Response.json({ network_passphrase: Networks.TESTNET, history_latest_ledger: 101, history_elder_ledger: 1 });
+      if (path === "/ledgers/101") return Response.json({ sequence: 101, hash, closed_at: new Date().toISOString(), base_reserve_in_stroops: 5_000_000, base_fee_in_stroops: 100 });
+      if (path.endsWith("/payments")) return Response.json({ _embedded: { records: [] } });
+      if (path.startsWith("/accounts/")) return Response.json({
+        account_id: path.split("/").at(-1), sequence: "100", subentry_count: 1, num_sponsored: 0, num_sponsoring: 0,
+        balances: [{ asset_type: "native", balance: "10" }, { asset_type: "credit_alphanum4", asset_code: "USDC", asset_issuer: issuer, balance: "100", limit: "1000", is_authorized: true }],
+      });
+      if (path === "/transactions") {
+        const tx = TransactionBuilder.fromXDR((init?.body as URLSearchParams).get("tx")!, Networks.TESTNET);
+        const id = Buffer.from(tx.hash()).toString("hex");
+        const receipt = { hash: id, successful: true, memo_type: "text" };
+        receipts.set(id, receipt);
+        return Response.json(receipt);
+      }
+      const stored = receipts.get(path.split("/").at(-1)!);
+      return stored ? Response.json(stored) : new Response(null, { status: 404 });
+    });
+    const payment = await preparePayment(db, horizon, people[0], circle.id);
+    assert.deepEqual(await preparePayment(db, horizon, people[0], circle.id), payment);
+    const envelope = TransactionBuilder.fromXDR(payment.xdr, Networks.TESTNET);
+    assert.ok(envelope instanceof Transaction);
+    assert.equal(envelope.source, keys[0].publicKey());
+    assert.equal(Buffer.from(envelope.memo.value as Uint8Array).toString("utf8"), memoA);
+    envelope.sign(keys[0]);
+    await assert.rejects(submitPayment(db, horizon, people[1], circle.id, envelope.toXdr()), { code: "PAYMENT_REJECTED" });
+    const submitted = await submitPayment(db, horizon, people[0], circle.id, envelope.toXdr());
+    assert.deepEqual(submitted, { hash: Buffer.from(envelope.hash()).toString("hex"), confirmed: true });
     const transfer = (cursor: string, memo: string, overrides: Partial<IncomingStellarPayment> = {}) => ({
       cursor,
       payment: {
         id: cursor, hash, amount, assetCode: "USDC", assetIssuer: issuer, memo,
-        closedAt: new Date(round.openedAt.getTime() + 1_000), ...overrides,
+        closedAt: new Date(round.openedAt.getTime() + 1_000),
+        from: keys[[memoA, memoB, memoC].indexOf(memo)]?.publicKey(), ...overrides,
       },
     });
     page = { drained: false, entries: [
       transfer("11", memoA), transfer("12", memoA), transfer("13", memoB, { amount: 1n }),
       transfer("14", "CP-UNKNOWN"), transfer("15", memoB, { assetIssuer: Keypair.random().publicKey() }),
-      transfer("16", memoB), { cursor: "17", payment: null },
+      transfer("16", memoB, { from: keys[0].publicKey() }), transfer("17", memoB),
     ] };
     head = { ...head, ledger: 102, closedAt: new Date(round.graceEndsAt.getTime() + 1_000) };
     await runDue();
     assert.equal((await service.detail(people[0], circle.id)).ledger.round?.status, "LATE");
     await runDue();
     const payments = await db.select().from(schema.ledgerPayments).orderBy(asc(schema.ledgerPayments.cursor));
-    assert.deepEqual(payments.map(({ outcome }) => outcome), ["MATCHED", "DUPLICATE", "WRONG_AMOUNT", "UNKNOWN_MEMO", "WRONG_ASSET", "MATCHED"]);
-    assert.equal((await service.detail(people[0], circle.id)).ledger.round?.exceptions.length, 4);
+    assert.deepEqual(payments.map(({ outcome }) => outcome), ["MATCHED", "DUPLICATE", "WRONG_AMOUNT", "UNKNOWN_MEMO", "WRONG_ASSET", "WRONG_SENDER", "MATCHED"]);
+    assert.equal((await service.detail(people[0], circle.id)).ledger.round?.exceptions.length, 5);
     assert.equal((await service.detail(people[1], circle.id)).ledger.round?.exceptions.length, 0);
 
     page = { drained: true, entries: [transfer("18", memoC, { closedAt: round.graceEndsAt })] };
@@ -160,12 +197,13 @@ test("reconciles testnet payments and records one payout rehearsal without relea
 
     const proposal = (await service.detail(people[0], circle.id)).payout;
     assert.ok(proposal);
-    assert.equal(proposal.mode, "REHEARSAL");
+    assert.equal(proposal.mode, "STELLAR");
     assert.equal(proposal.gross, "600000000");
     assert.equal(proposal.recipientSlot, 1);
     assert.deepEqual(await workspaceApprovals(db, randomUUID()), []);
     assert.equal((await workspaceApprovals(db, people[0])).filter(isWaitingForMyVote).length, 1);
     const approve = { revision: proposal.revision, decision: "APPROVE" } as const;
+    await assert.rejects(prepareStellarPayout(db, horizon, proposal.id), /no approved/);
     await assert.rejects(service.votePayout(randomUUID(), proposal.id, approve), { code: "NOT_FOUND" });
     await assert.rejects(service.votePayout(people[0], proposal.id, { ...approve, revision: 999 }), { code: "PAYOUT_STALE" });
     assert.equal((await service.votePayout(people[0], proposal.id, approve)).status, "AWAITING_APPROVAL");
@@ -173,21 +211,26 @@ test("reconciles testnet payments and records one payout rehearsal without relea
     await assert.rejects(service.votePayout(people[0], proposal.id, { ...approve, decision: "REJECT" }), { code: "PAYOUT_VOTE_CONFLICT" });
     const finalVotes = await Promise.allSettled(people.slice(1).map((person) => service.votePayout(person, proposal.id, approve)));
     assert.equal(finalVotes.filter((result) => result.status === "fulfilled").length, 1);
-    const [ready] = await db.select().from(schema.jobs).where(eq(schema.jobs.kind, "CHECK_PAYOUT_READINESS"));
-    assert.equal(ready.state, "PENDING");
     assert.equal((await db.select().from(schema.payoutVotes)).length, 2);
-    await runDue();
+    const payout = await prepareStellarPayout(db, horizon, proposal.id);
+    assert.deepEqual(await prepareStellarPayout(db, horizon, proposal.id), payout);
+    await assert.rejects(recordStellarPayout(db, horizon, proposal.id, hash), /does not match/);
+    await assert.rejects(recordStellarPayout(db, horizon, proposal.id, payout.hash), /has not confirmed/);
+    receipts.set(payout.hash, { hash: payout.hash, successful: true, memo_type: "text" });
+    await recordStellarPayout(db, horizon, proposal.id, payout.hash);
+    await recordStellarPayout(db, horizon, proposal.id, payout.hash);
     const afterReview = await service.detail(people[0], circle.id);
-    assert.equal(afterReview.payout?.status, "BLOCKED");
-    assert.equal(afterReview.ledger.round?.status, "FUNDED");
-    assert.equal((await db.select().from(schema.rounds)).length, 1);
-    assert.equal((await service.votePayout(people[0], proposal.id, approve)).status, "BLOCKED");
-    assert.equal((await db.select().from(schema.jobs).where(eq(schema.jobs.kind, "CHECK_PAYOUT_READINESS"))).length, 1);
+    assert.equal(afterReview.payout?.status, "SETTLED");
+    assert.equal(afterReview.payout?.transactionHash, payout.hash);
+    assert.equal(afterReview.ledger.round?.status, "OPEN");
+    assert.equal((await db.select().from(schema.rounds)).length, 2);
+    assert.equal((await service.votePayout(people[0], proposal.id, approve)).status, "SETTLED");
 
     const audit = await publicTestnetAudit(db, afterReview.auditSlug);
     assert.ok(audit);
     assert.equal(audit.mode, "STELLAR_TESTNET");
-    assert.equal(audit.settlement, "REHEARSAL_ONLY");
+    assert.equal(audit.settlement, "STELLAR_TESTNET");
+    assert.deepEqual(audit.evidence.flatMap((entry) => entry.type === "STELLAR_PAYOUT" ? [entry.transactionHash] : []), [payout.hash]);
     assert.deepEqual(audit.evidence.flatMap((entry) => entry.type === "STELLAR_CONTRIBUTION" ? [entry.transactionHash] : []), [hash, hash, hash]);
     const publicData = JSON.stringify(audit);
     for (const hidden of [...people, memoA, memoB, memoC, circle.invitation.token, address, "Ledger test", "WRONG_AMOUNT"]) {

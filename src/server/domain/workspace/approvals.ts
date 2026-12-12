@@ -8,7 +8,7 @@ const recipient = alias(members, "recipient");
 
 export async function workspaceApprovals(db: CircleDatabase, userId: string) {
   return db.select({
-    id: payoutIntents.id, status: payoutIntents.status, mode: payoutIntents.mode,
+    id: payoutIntents.id, status: payoutIntents.status, mode: payoutIntents.mode, transactionHash: payoutIntents.transactionHash,
     circleId: circles.id, circle: circles.name, winnerSlot: recipient.slot, round: rounds.number, roundStatus: rounds.status,
     revision: payoutRevisions.number, amount: payoutRevisions.grossAmount, estimate: payoutRevisions.estimatedLocal,
     currency: payoutRevisions.currency, threshold: payoutRevisions.approvalThreshold,

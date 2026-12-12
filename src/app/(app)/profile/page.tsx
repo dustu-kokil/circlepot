@@ -1,7 +1,6 @@
-import Image from "next/image";
-import sampleQr from "../../../../assets/vietqr-demo.png";
 import { and, eq, isNotNull } from "drizzle-orm";
 import Link from "next/link";
+import { StellarWallet } from "@/components/stellar-wallet";
 import { FeedbackForm } from "@/components/feedback-form";
 import { WorkspaceNav } from "@/components/workspace-nav";
 import { WorkspaceHeading, WorkspaceTabs } from "@/components/workspace-ui";
@@ -52,17 +51,13 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
             <div><dt>Circles joined</dt><dd>{circles.length}</dd></div>
             <div><dt>Circles completed</dt><dd>{totals.completed}</dd></div>
             <div><dt>Total contributed</dt><dd>{formatUsdc(totals.saved)} USDC</dd></div>
-            <div><dt>Total received</dt><dd>No settlement receipts</dd></div>
+            <div><dt>Total received</dt><dd>{formatUsdc(totals.received)} test USDC</dd></div>
           </dl>
         </>}
         {selected === "payout" && <>
-          <h2>Payout account</h2><span className="badge badge-demo">Demo data</span>
-          <Image src={sampleQr} width={144} height={144} alt="Fictional VietQR sandbox sample" />
-          <dl className="workspace-terms">
-            <div><dt>Destination</dt><dd>VietQR sample</dd></div><div><dt>Beneficiary</dt><dd>Fictional sandbox beneficiary</dd></div>
-            <div><dt>Country</dt><dd>Vietnam</dd></div><div><dt>Circle lock</dt><dd>{locked ? "Locked in a started circle" : "Locks when a circle starts"}</dd></div>
-          </dl>
-          <p>Started circles keep their locked destination. A future destination change requires member approval.</p>
+          <h2>Stellar Testnet wallet</h2>
+          <StellarWallet address={profile?.testnetAddress ?? null} />
+          <p>{locked ? "Started circles keep their locked wallet address." : "Your circle wallet is locked when the circle starts."}</p>
         </>}
         {selected === "passport" && <>
           <h2>Savings passport</h2>
@@ -91,7 +86,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
           <FeedbackForm action={saveReminders}>
             <fieldset><legend className="sr-only">Send me email when</legend>
               <label><input name="due" type="checkbox" defaultChecked={reminders.due} /> A contribution is due</label>
-              <label><input name="approval" type="checkbox" defaultChecked={reminders.approval} /> A payout rehearsal needs my approval</label>
+              <label><input name="approval" type="checkbox" defaultChecked={reminders.approval} /> A payout needs my approval</label>
               <label><input name="payout" type="checkbox" defaultChecked={reminders.payout} /> A payout completes</label>
             </fieldset>
             <button type="submit" className="site-button site-button-ink">Save preferences</button>

@@ -5,10 +5,10 @@ import { PublicFrame } from "@/components/public-frame";
 export const metadata = { title: "Circle walkthrough · CirclePot" };
 
 const steps = [
-  { title: "Create or join a circle", description: "Sign in with GitHub. Create a circle to choose your contribution amount, schedule and approval threshold, or open the invitation from your organizer." },
-  { title: "Fill the member slots", description: "Send the invitation to your members. Use a separate GitHub account for each slot. Once everyone joins, the organizer can lock the terms and start wallet setup." },
-  { title: "Make a Testnet contribution", description: "When the circle’s wallet is ready, open the circle to find your payment address, amount and memo. Send test USDC from a Stellar Testnet wallet using the exact details shown." },
-  { title: "Check the round and its audit", description: "Look for the confirmed contribution in the circle and its public audit. Funded rounds show a settlement status while the sandbox payout provider and signer are verified." },
+  { title: "Connect your Stellar wallet", description: "Sign in with GitHub, switch the Freighter browser extension to Testnet, and verify your wallet when you create or join a circle." },
+  { title: "Fill the member slots", description: "Each member joins with a separate GitHub account and verified wallet. When everyone joins, the organizer locks the terms and the operator attaches a dedicated Testnet pot account." },
+  { title: "Make a Testnet contribution", description: "Fund your wallet with test XLM for fees and test USDC for contributions. When the pot is ready, select Pay with Stellar wallet and check the amount and destination in Freighter before signing." },
+  { title: "Approve the payout and check its receipt", description: "Members vote after every contribution is confirmed. After approval, the pot operator signs and submits the payment to the recipient’s locked wallet. Open the receipts on Stellar Testnet from the alerts, Activity, or the public audit." },
 ];
 
 export default function GuidePage() {

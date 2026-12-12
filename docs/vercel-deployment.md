@@ -37,6 +37,8 @@ node --env-file=.env.release.local scripts/workspace-check.ts --after-migrate
 
 Apply `0005_workspace_preferences` before deploying the expanded dashboard. Existing circles stay off Explore by default. The migration also adds saved email preferences and optional passport sharing. The migration check confirms both connections can reach the release schema and that GitHub is enabled. In Supabase Table Editor, select `circlepot` to inspect the tables.
 
+Apply `0006_stellar_wallets` before deploying the Stellar wallet and payout flow. Follow the [Testnet pilot runbook](./stellar-testnet-pilot.md) to verify the complete path with test funds.
+
 Create the application login with a migration account after applying the migrations. In `psql`, set the password interactively using `\password circlepot_runtime`.
 
 ```sql

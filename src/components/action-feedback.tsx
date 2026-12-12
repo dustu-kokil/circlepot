@@ -1,8 +1,9 @@
 "use client";
 
-import { CheckCircle2, CircleAlert, X } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, CircleAlert, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Feedback } from "@/lib/action-feedback";
+import { testnetTransactionUrl } from "@/lib/testnet-links";
 
 const FeedbackContext = createContext<(message: Feedback) => void>(() => {});
 
@@ -15,7 +16,7 @@ export function ActionFeedbackProvider({ children }: { children: ReactNode }) {
   const current = queue[0];
 
   const notify = useCallback((message: Feedback) => {
-    setQueue((pending) => pending.some((entry) => entry.tone === message.tone && entry.title === message.title && entry.detail === message.detail)
+    setQueue((pending) => pending.some((entry) => entry.tone === message.tone && entry.title === message.title && entry.detail === message.detail && entry.transactionHash === message.transactionHash)
       ? pending
       : [...pending, message]);
   }, []);
@@ -25,7 +26,7 @@ export function ActionFeedbackProvider({ children }: { children: ReactNode }) {
   }, [current]);
 
   useEffect(() => {
-    if (current?.tone !== "success") return;
+    if (current?.tone !== "success" || current.transactionHash) return;
     const timer = setTimeout(dismiss, 5_000);
     return () => clearTimeout(timer);
   }, [current, dismiss]);
@@ -45,7 +46,10 @@ export function ActionFeedbackProvider({ children }: { children: ReactNode }) {
         {current && (
           <section className="action-feedback" data-tone={current.tone} aria-label="Action feedback">
             <Icon size={23} aria-hidden="true" />
-            <div><strong>{current.title}</strong>{current.detail && <p>{current.detail}</p>}</div>
+            <div>
+              <strong>{current.title}</strong>{current.detail && <p>{current.detail}</p>}
+              {current.transactionHash && <a className="site-text-link" href={testnetTransactionUrl(current.transactionHash)} target="_blank" rel="noreferrer">View on Stellar Testnet <ArrowUpRight size={14} /></a>}
+            </div>
             <button type="button" onClick={dismiss} aria-label="Dismiss alert"><X size={17} /></button>
           </section>
         )}
@@ -54,13 +58,13 @@ export function ActionFeedbackProvider({ children }: { children: ReactNode }) {
   );
 }
 
-export function FeedbackOnMount({ tone, title, detail }: Feedback) {
+export function FeedbackOnMount({ tone, title, detail, transactionHash }: Feedback) {
   const notify = useActionFeedback();
   const displayed = useRef(false);
   useEffect(() => {
     if (displayed.current) return;
     displayed.current = true;
-    notify({ tone, title, detail });
-  }, [notify, tone, title, detail]);
+    notify({ tone, title, detail, transactionHash });
+  }, [notify, tone, title, detail, transactionHash]);
   return null;
 }

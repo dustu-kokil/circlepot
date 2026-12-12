@@ -10,7 +10,7 @@ const navigation = [
   { label: "Activity", short: "Activity", href: "/activity", icon: History, group: "main" },
   { label: "Explore", short: "Explore", href: "/explore", icon: Globe, group: "main" },
   { label: "Profile", short: "Profile", href: "/profile", icon: UserRound, group: "main" },
-  { label: "Demo guide", short: "Demo guide", href: "/walkthrough", icon: BookOpen, group: "help" },
+  { label: "Testnet guide", short: "Testnet guide", href: "/guide", icon: BookOpen, group: "help" },
   { label: "Proof & status", short: "Proof & status", href: "/proof", icon: ShieldCheck, group: "help" },
 ] as const;
 

@@ -43,7 +43,7 @@ The demonstration terms hash is SHA-256 of the UTF-8 JSON array `["circlepot-tes
 
 ## Dashboard browser suite
 
-The suite runs a production build in Chromium against a scratch database on local PostgreSQL. It uses a local OAuth provider and Stellar ledger fixtures to exercise the app callback, membership and wallet setup, contribution reconciliation, rehearsal votes, activity export, audit sharing, profile settings, and sign-out. It checks success and error alerts, three appearance modes, and the mobile navigation.
+The suite runs a production build in Chromium against a scratch database on local PostgreSQL. It uses local OAuth and Stellar fixtures for sign-in, wallet ownership challenges, member enrollment, contribution reconciliation, payout approval and settlement, activity export, audit sharing, profile settings, and sign-out. It checks receipt alerts, appearance modes, and mobile navigation. The [Testnet pilot runbook](stellar-testnet-pilot.md) records the separate public-ledger verification.
 
 Run in a checkout with its development server stopped. The PostgreSQL login needs permission to create a scratch database. The suite creates and removes its own database and accepts a loopback database URL.
 
