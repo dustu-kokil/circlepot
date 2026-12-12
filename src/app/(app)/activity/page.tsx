@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { Download, Filter } from "lucide-react";
+import { Filter } from "lucide-react";
+import { ActivityExport } from "@/components/activity-export";
 import { WorkspaceEmpty, WorkspaceHeading } from "@/components/workspace-ui";
 import { formatUsdc } from "@/lib/stellar-amount";
 import { requirePageUser } from "@/server/auth/session";
@@ -22,7 +23,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <WorkspaceHeading title="Activity" description="Review circle contributions, your votes, and payout updates. Dates are in UTC." action={
-        <a className="site-button site-button-outline" href={`/api/activity/export?${activityQuery(filters)}`}><Download size={16} /> Export CSV</a>
+        <ActivityExport href={`/api/activity/export?${activityQuery(filters)}`} />
       } />
       <form className="desk-panel workspace-filters" action="/activity">
         <label>Circle<select name="circle" defaultValue={filters.circle}><option value="">All circles</option>{circles.map((circle) => <option key={circle.id} value={circle.id}>{circle.name}</option>)}</select></label>

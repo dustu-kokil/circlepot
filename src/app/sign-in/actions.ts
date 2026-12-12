@@ -1,5 +1,6 @@
 "use server";
 
+import type { Feedback } from "@/lib/action-feedback";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { appOrigin, workspaceConfigured } from "@/server/auth/config";
@@ -22,8 +23,9 @@ export async function signInWithGitHub(form: FormData) {
   redirect(data.url);
 }
 
-export async function signOut() {
+export async function signOut(): Promise<Feedback> {
   const client = await authClient();
-  await client?.auth.signOut({ scope: "local" });
-  redirect("/sign-in");
+  const result = await client?.auth.signOut({ scope: "local" }).catch(() => null);
+  if (!result || result.error) return { tone: "error", title: "Could not sign out", detail: "Try again in a moment." };
+  redirect("/sign-in?auth=signed-out");
 }

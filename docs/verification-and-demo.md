@@ -41,6 +41,25 @@ The demonstration terms hash is SHA-256 of the UTF-8 JSON array `["circlepot-tes
 - **Adapter contracts.** Use redacted provider fixtures for normal and failure responses. Run the real sandbox probes on demand with dedicated test accounts. Save the date, environment, and evidence references.
 - **End to end.** Start clean with three test users. Use `/guide` to create and join the circle, send 20 test USDC each, and inspect the matched public audit. Verify the separate two-wallet approval at `/proof`. Exercise a connected provider settlement when its signing and quote checks pass. Test at mobile width and desktop.
 
+## Dashboard browser suite
+
+The suite runs a production build in Chromium against a scratch database on local PostgreSQL. It uses a local OAuth provider and Stellar ledger fixtures to exercise the app callback, membership and wallet setup, contribution reconciliation, rehearsal votes, activity export, audit sharing, profile settings, and sign-out. It checks success and error alerts, three appearance modes, and the mobile navigation.
+
+Run in a checkout with its development server stopped. The PostgreSQL login needs permission to create a scratch database. The suite creates and removes its own database and accepts a loopback database URL.
+
+```powershell
+docker run -d --rm --name circlepot-e2e-db -e POSTGRES_PASSWORD=circlepot_test -p 127.0.0.1:5544:5432 postgres:17
+docker exec circlepot-e2e-db pg_isready -U postgres
+npm ci
+npx playwright-core install chromium
+npm run build
+$env:CIRCLEPOT_E2E_DATABASE_URL = 'postgres://postgres:circlepot_test@127.0.0.1:5544/postgres'
+npm run test:e2e
+docker stop circlepot-e2e-db
+```
+
+Set `CIRCLEPOT_E2E_CHROMIUM` to use an existing Chromium or Chrome executable. The hosted checklist covers live GitHub, Stellar and settlement-provider verification separately.
+
 ## Two-minute demo
 
 | Time | Show |

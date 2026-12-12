@@ -1,0 +1,40 @@
+.action-feedback-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  pointer-events: none;
+}
+.action-feedback {
+  --feedback-accent: light-dark(#176550, #a8dec0);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  width: min(100%, 430px);
+  gap: 12px;
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-inline-start: 4px solid var(--feedback-accent);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 16px 36px #00000030;
+  pointer-events: auto;
+}
+.action-feedback[data-tone="error"] { --feedback-accent: light-dark(#a53b39, #f6a498); }
+.action-feedback > svg { margin-top: 4px; color: var(--feedback-accent); }
+.action-feedback p { margin-top: 2px; color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
+.action-feedback button {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 7px;
+  color: var(--muted);
+}
+.action-feedback button:hover { background: var(--mint); color: var(--ink); }
+.feedback-fields { display: grid; min-width: 0; gap: 10px; margin: 0; padding: 0; border: 0; }
+.desk-menu-panel .feedback-fields { display: contents; }
+.workspace-profile form > .feedback-fields { margin: 0; }

@@ -1,6 +1,7 @@
 import { ArrowUpRight, Check, Coins, Wallet } from "lucide-react";
 import { formatUsdc } from "@/lib/stellar-amount";
 import type { contributionView } from "@/server/domain/contributions/ledger";
+import { ContributionFeedback } from "./contribution-feedback";
 import { PaymentInstructions, RefreshPaymentStatus } from "./payment-instructions";
 
 type Ledger = Awaited<ReturnType<typeof contributionView>>;
@@ -26,11 +27,15 @@ function setupText(reason: string | null) {
   }
 }
 
-export function ContributionPanel({ ledger }: { ledger: Ledger }) {
+export function ContributionPanel({ ledger, payoutStatus }: { ledger: Ledger; payoutStatus?: string }) {
   const { round } = ledger;
+  const feedback = <ContributionFeedback round={round?.number ?? null} hash={round?.own?.hash ?? null}
+    exceptions={round?.exceptions.map(({ id }) => id) ?? []} status={round?.status ?? null}
+    payoutStatus={payoutStatus ?? null} setupReason={ledger.setupReason} />;
   if (!round) {
     return (
       <section className="card" aria-labelledby="wallet-title">
+        {feedback}
         <div className="section-heading"><span className="tile-icon"><Wallet size={19} /></span><h2 id="wallet-title">Testnet wallet setup</h2></div>
         <p className="workspace-description">{setupText(ledger.setupReason)} Contributions open after verification.</p>
         <RefreshPaymentStatus />
@@ -42,6 +47,7 @@ export function ContributionPanel({ ledger }: { ledger: Ledger }) {
 
   return (
     <section className="card" aria-labelledby="contributions-title">
+      {feedback}
       <div className="section-heading">
         <span className="tile-icon"><Coins size={19} /></span>
         <div><h2 id="contributions-title">Round {round.number} contributions</h2><p>Stellar Testnet · {confirmed} of {round.memberCount} confirmed</p></div>

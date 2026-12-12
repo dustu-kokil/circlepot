@@ -1,10 +1,12 @@
 "use client";
 
+import { useActionFeedback } from "./action-feedback";
 import { Copy, RefreshCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 
 function CopyField({ label, value }: { label: string; value: string }) {
+  const notify = useActionFeedback();
   const input = useRef<HTMLInputElement>(null);
   const fieldId = useId();
   const [copied, setCopied] = useState(false);
@@ -17,7 +19,9 @@ function CopyField({ label, value }: { label: string; value: string }) {
           try {
             await navigator.clipboard.writeText(value);
             setCopied(true);
+            notify({ tone: "success", title: `${label} copied` });
           } catch {
+            notify({ tone: "error", title: "Could not copy payment details", detail: "Select and copy the field manually." });
             input.current?.focus();
           }
         }}><Copy size={15} /> {copied ? "Copied" : "Copy"}</button>

@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { Bell, LogOut, ShieldCheck, UserRound } from "lucide-react";
+import { AuthFeedback } from "@/components/auth-feedback";
+import { FeedbackForm } from "@/components/feedback-form";
 import { AppBrand } from "@/components/app-brand";
 import { ThemeSelect } from "@/components/theme-select";
 import { WorkspaceNav } from "@/components/workspace-nav";
@@ -16,6 +18,7 @@ export default async function AppShell({ children }: { children: ReactNode }) {
   const pending = await getPendingApprovalsCount(userId);
   return (
     <div className="desk-shell">
+      <AuthFeedback signedIn />
       <a className="site-skip" href="#workspace-content">Skip to content</a>
       <aside className="desk-sidebar">
         <AppBrand href="/circles" />
@@ -42,7 +45,7 @@ export default async function AppShell({ children }: { children: ReactNode }) {
               <div className="desk-menu-panel">
                 <Link href="/profile"><UserRound size={16} /> Profile</Link>
                 <Link href="/profile?tab=security"><ShieldCheck size={16} /> Security</Link>
-                <form action={signOut}><button type="submit"><LogOut size={16} /> Sign out</button></form>
+                <FeedbackForm action={signOut}><button type="submit"><LogOut size={16} /> Sign out</button></FeedbackForm>
               </div>
             </details>
           </div>
