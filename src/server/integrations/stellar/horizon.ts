@@ -40,6 +40,11 @@ const accountSchema = z.object({
     is_authorized: z.boolean().optional(),
   })),
 });
+const accountAuthSchema = z.object({
+  account_id: z.string(),
+  thresholds: z.object({ med_threshold: z.number().int().min(0).max(255) }),
+  signers: z.array(z.object({ key: z.string(), type: z.string(), weight: z.number().int().min(0).max(255) })),
+});
 const operationSchema = z.object({
   id: cursorSchema, paging_token: cursorSchema, type: z.string(), transaction_successful: z.boolean(),
   transaction_hash: hashSchema, created_at: dateSchema,
@@ -178,6 +183,16 @@ export class HorizonTestnet implements StellarReader {
   async transaction(hash: string) {
     if (!hashSchema.safeParse(hash).success) throw new HorizonFailure("HORIZON_INVALID_HASH");
     return this.read(`/transactions/${hash}`, transactionSchema, undefined, true);
+  }
+
+  async canAuthenticate(address: string) {
+    if (!isStellarAccount(address)) return false;
+    await this.headWithReserve();
+    const account = await this.read(`/accounts/${address}`, accountAuthSchema, undefined, true);
+    if (!account) return true; // Unfunded accounts authenticate with their own key.
+    return account.account_id === address && account.signers.some((signer) =>
+      signer.key === address && signer.type === "ed25519_public_key" &&
+      signer.weight >= Math.max(1, account.thresholds.med_threshold));
   }
 
   async submit(xdr: string) {

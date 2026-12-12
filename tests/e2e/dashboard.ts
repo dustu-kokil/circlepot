@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
-import { Keypair } from "@stellar/stellar-sdk";
+import { Keypair, Networks, Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { createServer } from "node:http";
 import { chromium, type Page } from "playwright-core";
 import { eq, sql } from "drizzle-orm";
-import { circles, contributions, events, profiles } from "../../src/server/db/schema.ts";
+import { circles, contributions, events, profiles, walletIdentities } from "../../src/server/db/schema.ts";
 import { createTestDatabase, listen, startTestApp, startTestAuth, stopHttp, testPerson } from "./local-fixtures.ts";
 import { testLedger } from "./test-ledger.ts";
 
@@ -14,6 +14,7 @@ const origin = await listen(portProbe);
 await stopHttp(portProbe);
 
 const people = ["An", "Linh", "Minh", "Casey"].map(testPerson);
+const walletAuthLive = process.env.CIRCLEPOT_E2E_WALLET_LOGIN === "1";
 const fixture = await createTestDatabase(people);
 const auth = await startTestAuth(origin, people);
 let app: Awaited<ReturnType<typeof startTestApp>> | undefined;
@@ -116,12 +117,119 @@ async function verifyTestWallet(page: Page) {
   assert.equal(proof.status(), 200);
 }
 
+async function authenticateWallet(page: Page, key: Keypair, mode: "sign-in" | "link") {
+  const endpoint = origin + "/api/auth/stellar";
+  const headers = { Origin: origin };
+  const started = await page.request.post(endpoint, { headers, data: { phase: "challenge", mode, address: key.publicKey() } });
+  assert.equal(started.status(), 200, await started.text());
+  const unsigned = TransactionBuilder.fromXDR((await started.json()).xdr, Networks.TESTNET);
+  assert.ok(unsigned instanceof Transaction);
+  unsigned.sign(key);
+  const data = { phase: "verify", xdr: unsigned.toXdr(), next: "/profile" };
+  const result = await page.request.post(endpoint, { headers, data });
+  assert.equal(result.status(), 200, await result.text());
+  assert.equal((await result.json()).next, "/profile");
+  const replay = await page.request.post(endpoint, { headers, data });
+  assert.equal(replay.status(), 409);
+}
+
+function signWalletChallenge(xdr: string, key: Keypair) {
+  const unsigned = TransactionBuilder.fromXDR(xdr, Networks.TESTNET);
+  assert.ok(unsigned instanceof Transaction && unsigned.sequence === "0");
+  unsigned.sign(key);
+  return unsigned.toXdr();
+}
+
+async function mountVarial(page: Page, key: Keypair) {
+  await page.exposeFunction("signFixtureWalletChallenge", (xdr: string) => signWalletChallenge(xdr, key));
+  await page.addInitScript(({ address, network }) => {
+    const signFixture = (window as unknown as { signFixtureWalletChallenge: (xdr: string) => Promise<string> }).signFixtureWalletChallenge;
+    window.addEventListener("message", async (event) => {
+      if (event.origin !== location.origin || event.data?.source !== "FREIGHTER_EXTERNAL_MSG_REQUEST") return;
+      const { type, transactionXdr, messageId } = event.data;
+      const values = type === "REQUEST_CONNECTION_STATUS" ? { isConnected: true }
+        : type === "REQUEST_ACCESS" ? { publicKey: address }
+        : type === "REQUEST_NETWORK_DETAILS" ? { networkDetails: { networkPassphrase: network } }
+        : { signedTransaction: await signFixture(transactionXdr), signerAddress: address };
+      window.postMessage({ source: "FREIGHTER_EXTERNAL_MSG_RESPONSE", messagedId: messageId, ...values }, location.origin);
+    });
+  }, { address: key.publicKey(), network: Networks.TESTNET });
+}
+
+async function mountAlbedo(page: Page, key: Keypair) {
+  await page.context().exposeFunction("signFixtureAlbedoChallenge", (xdr: string) => signWalletChallenge(xdr, key));
+  await page.context().route("https://albedo.link/confirm", (route) => route.fulfill({ contentType: "text/html", body: `
+    <script>
+      const origin = ${JSON.stringify(origin)};
+      window.addEventListener("message", async (event) => {
+        if (event.origin !== origin) return;
+        const data = event.data;
+        const result = data.intent === "tx"
+          ? { signed_envelope_xdr: await signFixtureAlbedoChallenge(data.xdr) }
+          : { pubkey: ${JSON.stringify(key.publicKey())} };
+        opener.postMessage({ albedoIntentResult: { __reqid: data.__reqid, ...result } }, origin);
+      });
+      opener.postMessage({ albedo: { protocol: 3 } }, origin);
+    </script>`,
+  }));
+}
+
+async function checkWalletLogin() {
+  const oldAccount = await createPage();
+  await signIn(oldAccount, 3);
+  const wallet = Keypair.random();
+  await mountVarial(oldAccount, wallet);
+  await open(oldAccount, "/profile?tab=security");
+  await oldAccount.getByRole("button", { name: "Continue with Varial" }).click();
+  await expectAlert(oldAccount, "Wallet sign-in enabled", "success");
+  assert.equal((await fixture.db.select().from(walletIdentities).where(eq(walletIdentities.address, wallet.publicKey())))[0].userId, people[3].id);
+  await oldAccount.context().close();
+
+  const first = await createPage(390);
+  const second = await createPage();
+  await mountVarial(first, wallet);
+  await open(first, "/sign-in");
+  await first.getByRole("button", { name: "Continue with Varial" }).waitFor();
+  const forbidden = await first.request.post(origin + "/api/auth/stellar", {
+    headers: { Origin: "https://other.example" }, data: { phase: "challenge", mode: "sign-in", address: wallet.publicKey() },
+  });
+  assert.equal(forbidden.status(), 403);
+  await first.getByRole("button", { name: "Continue with Varial" }).click();
+  await expectAlert(first, "Signed in to CirclePot", "success");
+  await authenticateWallet(second, wallet, "sign-in");
+  for (const page of [first, second]) assert.equal((await page.request.get(origin + "/api/activity/export")).status(), 200);
+  await open(first, "/profile?tab=security");
+  await first.getByText("Stellar wallet session", { exact: true }).waitFor();
+  await first.getByRole("button", { name: "Sign out all wallet sessions" }).click();
+  await expectAlert(first, "Signed out of all wallet sessions", "success");
+  for (const page of [first, second]) assert.equal((await page.request.get(origin + "/api/activity/export")).status(), 401);
+  await first.context().close();
+  await second.context().close();
+
+  const newcomer = await createPage();
+  const fresh = Keypair.random();
+  await mountAlbedo(newcomer, fresh);
+  await open(newcomer, "/sign-in?next=/profile");
+  await newcomer.getByRole("button", { name: "Continue with Albedo" }).click();
+  await newcomer.getByRole("button", { name: "Sign with Albedo" }).click();
+  await expectAlert(newcomer, "Signed in to CirclePot", "success");
+  await open(newcomer, "/profile?tab=payout");
+  await newcomer.getByText(fresh.publicKey(), { exact: true }).waitFor();
+  await newcomer.locator('summary[aria-label="Account menu"]').click();
+  await newcomer.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expectAlert(newcomer, "Signed out", "success");
+  assert.equal((await newcomer.request.get(origin + "/api/activity/export")).status(), 401);
+  await newcomer.context().close();
+  console.log("PASS wallet signup, GitHub account linking, cookie sessions, cross-origin rejection, replay rejection, and local and global revocation");
+}
+
 try {
   app = await startTestApp(new URL(origin).port, {
     APP_BASE_URL: origin,
     DATABASE_URL: fixture.url,
     NEXT_PUBLIC_SUPABASE_URL: auth.origin,
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "local-e2e-publishable-key",
+    ...(walletAuthLive ? { STELLAR_AUTH_SIGNING_SEED: Keypair.random().secret(), STELLAR_HORIZON_URL: "https://horizon-testnet.stellar.org" } : {}),
   });
   browser = await chromium.launch({ executablePath: process.env.CIRCLEPOT_E2E_CHROMIUM, headless: true });
   const admin = await createPage();
@@ -129,6 +237,8 @@ try {
   const third = await createPage(390, "dark");
   const observer = await createPage();
   const stellar = testLedger(fixture.db);
+
+  if (walletAuthLive) await checkWalletLogin();
 
   await checkTheme(observer);
   const protectedPage = await observer.request.get(origin + "/approvals", { maxRedirects: 0 });

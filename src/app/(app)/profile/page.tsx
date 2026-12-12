@@ -6,9 +6,11 @@ import { WorkspaceNav } from "@/components/workspace-nav";
 import { WorkspaceHeading, WorkspaceTabs } from "@/components/workspace-ui";
 import { formatUsdc } from "@/lib/stellar-amount";
 import { appOrigin } from "@/server/auth/config";
-import { authClient, requirePageUser } from "@/server/auth/session";
+import { authClient, currentIdentity, requirePageUser } from "@/server/auth/session";
+import { walletAuthSigner } from "@/server/auth/wallet-auth";
+import { WalletSignIn } from "@/components/wallet-sign-in";
 import { database } from "@/server/db/runtime";
-import { members, profiles } from "@/server/db/schema";
+import { members, profiles, walletIdentities } from "@/server/db/schema";
 import { getWorkspaceOverview } from "@/server/db/workspace";
 import { workspaceTotals } from "@/server/domain/workspace/overview";
 import { initialReminders } from "@/server/domain/workspace/profile";
@@ -31,12 +33,15 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
   const totals = workspaceTotals(circles);
   const reminders = profile?.emailReminders ?? initialReminders;
   const rate = totals.contributions > 0 ? `${Math.round(totals.onTime * 100 / totals.contributions)}%` : "—";
-  const client = selected === "overview" || selected === "security" ? await authClient() : null;
+  const identity = await currentIdentity();
+  const client = selected === "overview" && identity?.method === "github" ? await authClient() : null;
   const user = (await client?.auth.getUser())?.data.user;
   const name = user?.user_metadata?.full_name ?? user?.user_metadata?.user_name;
   const [locked] = selected === "payout" ? await db.select({ id: members.id }).from(members)
     .where(and(eq(members.userId, userId), isNotNull(members.destinationLockedAt))).limit(1) : [];
   const passport = profile?.passportSlug ? new URL(`/passport/${profile.passportSlug}`, appOrigin()).href : null;
+  const [walletLogin] = selected === "security" && walletAuthSigner()
+    ? await db.select({ address: walletIdentities.address }).from(walletIdentities).where(eq(walletIdentities.userId, userId)) : [];
 
   return (
     <>
@@ -46,7 +51,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
         {selected === "overview" && <>
           <h2>Account details</h2>
           <dl className="workspace-terms">
-            <div><dt>Name</dt><dd>{typeof name === "string" ? name : "GitHub member"}</dd></div>
+            <div><dt>Name</dt><dd>{typeof name === "string" ? name : identity?.method === "wallet" ? "Stellar wallet member" : "GitHub member"}</dd></div>
             <div><dt>Email</dt><dd>{user?.email ?? "Unavailable"}</dd></div>
             <div><dt>Circles joined</dt><dd>{circles.length}</dd></div>
             <div><dt>Circles completed</dt><dd>{totals.completed}</dd></div>
@@ -75,8 +80,18 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
         </>}
         {selected === "security" && <>
           <h2>Sessions</h2>
-          <ul className="event-list"><li><strong>Current browser</strong><span className="badge badge-status">GitHub session</span></li></ul>
-          <FeedbackForm action={signOutAllDevices}><button className="site-button site-button-outline" type="submit">Sign out all devices</button></FeedbackForm>
+          <ul className="event-list"><li><strong>Current browser</strong><span className="badge badge-status">{identity?.method === "wallet" ? "Stellar wallet session" : "GitHub session"}</span></li></ul>
+          <FeedbackForm action={signOutAllDevices}><button className="site-button site-button-outline" type="submit">{identity?.method === "wallet" ? "Sign out all wallet sessions" : "Sign out all devices"}</button></FeedbackForm>
+          {walletLogin && <div><h2>Sign-in wallet</h2><code>{walletLogin.address}</code></div>}
+          {walletLogin && identity?.method === "github" && (
+            <details><summary>Replace sign-in wallet</summary>
+              <p>Replacing this wallet signs out its CirclePot sessions. Your circle payout addresses remain locked.</p>
+              <WalletSignIn mode="link" />
+            </details>
+          )}
+          {!walletLogin && identity?.method === "github" && walletAuthSigner() && (
+            <div><h2>Enable wallet sign-in</h2><p>Link a wallet to keep this profile, circle memberships, and activity when you sign in with Stellar.</p><WalletSignIn mode="link" /></div>
+          )}
           <h2>Passkeys</h2><button type="button" className="site-button site-button-outline" disabled>Coming soon</button>
           <Link className="site-text-link" href="/security">CirclePot security</Link>
         </>}

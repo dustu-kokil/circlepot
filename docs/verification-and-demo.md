@@ -60,6 +60,8 @@ docker stop circlepot-e2e-db
 
 Set `CIRCLEPOT_E2E_CHROMIUM` to use an existing Chromium or Chrome executable. The hosted checklist covers live GitHub, Stellar and settlement-provider verification separately.
 
+Set `CIRCLEPOT_E2E_WALLET_LOGIN=1` to add wallet sign-in coverage. The browser exercises both SDK transports using isolated signing fixtures, and the server uses public Horizon for the Testnet account lookup. The suite verifies signup, account linking, replay rejection, and revocation on supported pages and APIs.
+
 ## Two-minute demo
 
 | Time | Show |

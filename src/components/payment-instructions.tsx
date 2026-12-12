@@ -45,7 +45,7 @@ export function PaymentInstructions({ circleId, source, address, issuer, memo, a
     setBusy(true);
     try {
       const { freighter, address } = await openTestnetWallet();
-      if (address !== source) throw new Error("Select the wallet locked to this circle in Freighter.");
+      if (address !== source) throw new Error("Select the wallet locked to this circle in Varial.");
       const path = `/api/circles/${circleId}/payment`;
       const prepared = await submitCircle<{ xdr: string; address: string }>(`${path}/prepare`, {});
       if (prepared.address !== address) throw new Error("The prepared payment uses a different wallet. Refresh the circle.");
