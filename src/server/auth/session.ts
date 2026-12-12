@@ -5,6 +5,9 @@ import { redirect } from "next/navigation";
 import { circleIdSchema } from "../domain/circles/rules";
 import { authConfig, authCookieOptions, workspaceConfigured } from "./config";
 import { signInPath } from "./return-path";
+import { database } from "../db/runtime";
+import { findWalletSession, revokeWalletSessions } from "./wallet-auth";
+import { walletSessionCookie, walletTokenPattern } from "./wallet-session-cookie";
 
 export async function authClient() {
   const config = authConfig();
@@ -25,14 +28,38 @@ export async function authClient() {
   });
 }
 
-export const currentUserId = cache(async () => {
-  const client = workspaceConfigured() ? await authClient() : null;
+export const currentIdentity = cache(async () => {
+  if (!workspaceConfigured()) return null;
+  const token = (await cookies()).get(walletSessionCookie)?.value;
+  if (token && walletTokenPattern.test(token)) {
+    const userId = await findWalletSession(database(), token);
+    if (userId) return { userId, method: "wallet" as const };
+  }
+  const client = await authClient();
   if (!client) return null;
   const { data, error } = await client.auth.getClaims();
   if (error) return null;
   const user = circleIdSchema.safeParse(data?.claims?.sub);
-  return user.success ? user.data : null;
+  return user.success ? { userId: user.data, method: "github" as const } : null;
 });
+
+export const currentUserId = cache(async () => (await currentIdentity())?.userId ?? null);
+
+export async function endWorkspaceSession(all = false) {
+  const identity = await currentIdentity();
+  if (!identity) return false;
+  const cookieStore = await cookies();
+  const token = cookieStore.get(walletSessionCookie)?.value;
+  if (identity.method === "github") {
+    const client = await authClient();
+    const result = await client?.auth.signOut({ scope: all ? "global" : "local" }).catch(() => null);
+    if (!result || result.error) return false;
+  }
+  if (all) await revokeWalletSessions(database(), { userId: identity.userId });
+  else if (identity.method === "wallet" && token) await revokeWalletSessions(database(), { token });
+  cookieStore.set(walletSessionCookie, "", { ...authCookieOptions(), path: "/", maxAge: 0 });
+  return identity.method;
+}
 
 export async function requirePageUser(next: string) {
   const userId = await currentUserId();

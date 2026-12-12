@@ -14,6 +14,8 @@ export function AuthFeedback({ signedIn }: { signedIn: boolean }) {
       notify({ tone: "success", title: "Signed out" });
     } else if (!signedIn && outcome === "signed-out-all") {
       notify({ tone: "success", title: "Signed out on all devices" });
+    } else if (!signedIn && outcome === "signed-out-wallets") {
+      notify({ tone: "success", title: "Signed out of all wallet sessions" });
     } else {
       return;
     }

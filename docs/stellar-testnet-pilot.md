@@ -1,12 +1,12 @@
 # Stellar Testnet pilot
 
-CirclePot uses GitHub for sign-in, Freighter for member wallet approval, and Horizon for ledger verification. The pilot uses test XLM and test USDC. CirclePot verifies incoming payment identity, sender, pot address, asset issuer, amount, memo, and the round window. Approved payouts transfer test USDC to the recipient’s locked Stellar wallet.
+CirclePot supports Varial and Albedo for wallet sign-in, Varial for contribution signing, and Horizon for ledger verification. GitHub is available for existing accounts and their recovery. The pilot uses test XLM and test USDC. CirclePot verifies incoming payment identity, sender, pot address, asset issuer, amount, memo, and the round window. Approved payouts transfer test USDC to the recipient’s locked Stellar wallet.
 
 ## Prepare the pilot
 
 1. Apply the database migrations with `npm.cmd run db:migrate`, then run `npm.cmd run workspace:check -- --after-migrate`. Keep the existing runtime role and separate migration credentials.
 2. Configure the [Stellar Testnet endpoints](https://developers.stellar.org/docs/networks) and choose one test USDC issuer. Give each participant enough test XLM and test USDC from that issuer. Participants need an authorized trustline for the payout asset.
-3. Ask each participant to connect Freighter and sign the wallet verification. Participants must use distinct wallet addresses within each circle. Start a fresh circle for the pilot. Forming circles from the earlier build can update their member wallets. Already-locked legacy circles need operator review.
+3. Ask each participant to sign in with a Stellar wallet. Existing members should use GitHub first and enable wallet sign-in under Profile → Security to retain their memberships. Participants must use distinct wallet addresses within each circle. Start a fresh circle for the pilot. Forming circles from the earlier build can update their member wallets. Already-locked legacy circles need operator review.
 4. After the organizer starts the circle, the pot operator attaches a dedicated custody account with `npm.cmd run testnet:attach -- <circle-id> <pot-public-address> <custody-reference>`. Use an account the operator can sign for, with fee reserve and a Testnet USDC trustline with sufficient capacity. Run the existing scheduler or `npm.cmd run testnet:tick` to open the round and reconcile incoming transfers.
 
 ## Execute an approved payout

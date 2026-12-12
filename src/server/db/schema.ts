@@ -16,6 +16,27 @@ export const profiles = privateSchema.table("profiles", {
   createdAt: clock("created_at").notNull(),
 });
 
+export const walletIdentities = privateSchema.table("wallet_identities", {
+  address: text("address").primaryKey(),
+  userId: uuid("user_id").notNull().unique().references(() => profiles.userId),
+  createdAt: clock("created_at").notNull(),
+});
+
+export const walletLoginChallenges = privateSchema.table("wallet_login_challenges", {
+  browserHash: text("browser_hash").primaryKey(),
+  transactionHash: text("transaction_hash").notNull(),
+  address: text("address").notNull(),
+  linkUserId: uuid("link_user_id"),
+  expiresAt: clock("expires_at").notNull(),
+});
+
+export const walletSessions = privateSchema.table("wallet_sessions", {
+  tokenHash: text("token_hash").primaryKey(),
+  userId: uuid("user_id").notNull().references(() => profiles.userId),
+  expiresAt: clock("expires_at").notNull(),
+  revokedAt: clock("revoked_at"),
+});
+
 export const circles = privateSchema.table("circles", {
   id: uuid("id").primaryKey(),
   organizerId: uuid("organizer_id").notNull().references(() => profiles.userId),

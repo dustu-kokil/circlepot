@@ -5,7 +5,7 @@ import { sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { Feedback } from "@/lib/action-feedback";
-import { authClient, requirePageUser } from "@/server/auth/session";
+import { endWorkspaceSession, requirePageUser } from "@/server/auth/session";
 import { database } from "@/server/db/runtime";
 import { profiles } from "@/server/db/schema";
 
@@ -39,10 +39,9 @@ export async function changePassport(form: FormData): Promise<Feedback> {
 
 export async function signOutAllDevices(): Promise<Feedback> {
   await requirePageUser("/profile");
-  const client = await authClient();
-  const result = await client?.auth.signOut({ scope: "global" }).catch(() => null);
-  if (!result || result.error) {
+  const method = await endWorkspaceSession(true).catch(() => false);
+  if (!method) {
     return { tone: "error", title: "Could not sign out all devices", detail: "Try again in a moment." };
   }
-  redirect("/sign-in?auth=signed-out-all");
+  redirect(method === "wallet" ? "/sign-in?auth=signed-out-wallets" : "/sign-in?auth=signed-out-all");
 }

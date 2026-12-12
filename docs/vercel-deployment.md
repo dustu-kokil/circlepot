@@ -18,6 +18,7 @@ In **Project Settings → Environment Variables**, assign these values to the **
 | `DATABASE_URL` | The project's Postgres **Transaction pooler** URL on port `6543`, using the dedicated `circlepot_runtime` login. Mark it as sensitive in Vercel. |
 | `JOB_TICK_SECRET` | A random secret of at least 32 characters. Use the same value in the operator environment for scheduler setup. |
 | `STELLAR_HORIZON_URL` | `https://horizon-testnet.stellar.org` |
+| `STELLAR_AUTH_SIGNING_SEED` | A dedicated, unfunded Ed25519 Stellar secret seed for login challenges. Store it as a sensitive server-only variable. Use a different seed for each environment. |
 | `SOROBAN_RPC_URL` | `https://soroban-testnet.stellar.org` |
 | `USDC_ISSUER` | The Circle Testnet issuer listed in `.env.example`. |
 
@@ -38,6 +39,8 @@ node --env-file=.env.release.local scripts/workspace-check.ts --after-migrate
 Apply `0005_workspace_preferences` before deploying the expanded dashboard. Existing circles stay off Explore by default. The migration also adds saved email preferences and optional passport sharing. The migration check confirms both connections can reach the release schema and that GitHub is enabled. In Supabase Table Editor, select `circlepot` to inspect the tables.
 
 Apply `0006_stellar_wallets` before deploying the Stellar wallet and payout flow. Follow the [Testnet pilot runbook](./stellar-testnet-pilot.md) to verify the complete path with test funds.
+
+Apply `0007_wallet_auth` before enabling wallet sign-in. The login seed signs off-chain [Stellar SEP-10 challenges](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0010.md). Keep GitHub enabled while existing members link wallets. Wallet-only accounts depend on access to the same signing key.
 
 Create the application login with a migration account after applying the migrations. In `psql`, set the password interactively using `\password circlepot_runtime`.
 

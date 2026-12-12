@@ -32,6 +32,9 @@ async function checkDatabase(label: string, connection: string | undefined, expe
       select exists (select from pg_tables where schemaname = 'auth' and tablename = 'users') as auth_schema,
              (to_regclass('circlepot.runtime_checks') is not null and
               to_regclass('circlepot.runtime_check_hours') is not null and
+              to_regclass('circlepot.wallet_identities') is not null and
+              to_regclass('circlepot.wallet_login_challenges') is not null and
+              to_regclass('circlepot.wallet_sessions') is not null and
               (select count(*) = 7 from information_schema.columns where table_schema = 'circlepot' and
                (table_name, column_name) in (('circles', 'audit_listed'), ('profiles', 'email_reminders'), ('profiles', 'passport_slug'),
                  ('profiles', 'testnet_address'), ('profiles', 'wallet_challenge_expires_at'), ('round_members', 'payment_xdr'),

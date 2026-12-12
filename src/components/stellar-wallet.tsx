@@ -8,13 +8,13 @@ import { readError, submitCircle } from "@/lib/workspace-request";
 import { useActionFeedback } from "./action-feedback";
 
 export async function openTestnetWallet() {
-  const freighter = await import("@stellar/freighter-api");
+  const freighter = await import("@stellar/varial-sdk");
   const connection = await freighter.isConnected();
-  if (!connection.isConnected) throw new Error("Install the Freighter browser extension, then try again.");
+  if (!connection.isConnected) throw new Error("Install the Varial browser extension, then try again.");
   const account = await freighter.requestAccess();
   if (account.error || !account.address) throw new Error("Wallet access was declined or the wallet is locked.");
   const network = await freighter.getNetworkDetails();
-  if (network.networkPassphrase !== testnetPassphrase) throw new Error("Switch Freighter to Stellar Testnet, then try again.");
+  if (network.networkPassphrase !== testnetPassphrase) throw new Error("Switch Varial to Stellar Testnet, then try again.");
   return { freighter, address: account.address };
 }
 
@@ -44,12 +44,12 @@ export function StellarWallet({ address }: { address: string | null }) {
   return (
     <div className="workspace-action">
       {address ? <p><a className="site-text-link" href={testnetAccountUrl(address)} target="_blank" rel="noreferrer"><code>{address}</code> <ArrowUpRight size={14} /></a></p> :
-        <p>Verify your Freighter wallet on Stellar Testnet. You’ll approve a message in the wallet.</p>}
+        <p>Verify your Varial wallet on Stellar Testnet. You’ll approve a message in the wallet.</p>}
       <div className="intro-actions">
         <button type="button" className="site-button site-button-outline" disabled={busy} onClick={() => void connect()}>
           <Wallet size={16} /> {busy ? "Verifying wallet…" : address ? "Change wallet" : "Connect Stellar wallet"}
         </button>
-        {!address && <a className="site-text-link" href="https://www.freighter.app/" target="_blank" rel="noreferrer">Get Freighter <ArrowUpRight size={14} /></a>}
+        {!address && <a className="site-text-link" href="https://varialwallet.com/" target="_blank" rel="noreferrer">Get Varial <ArrowUpRight size={14} /></a>}
       </div>
     </div>
   );

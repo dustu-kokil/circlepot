@@ -9,7 +9,7 @@ import type { CircleService } from "./service";
 type Handler = (service: CircleService, userId: string) => unknown | Promise<unknown>;
 const headers = { "Cache-Control": "private, no-store" };
 
-class RequestError extends Error {
+export class RequestError extends Error {
   readonly code: string;
   readonly status: number;
 
@@ -26,7 +26,7 @@ export function routeCircleId(value: string) {
   return id.data;
 }
 
-async function readBody(request: Request) {
+export async function readBody(request: Request) {
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
     throw new RequestError("JSON_REQUIRED", 415, "Send a JSON request.");
   }
