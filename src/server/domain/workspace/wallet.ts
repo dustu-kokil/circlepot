@@ -3,7 +3,7 @@ import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { and, eq, gt } from "drizzle-orm";
 import { z } from "zod";
 import type { CircleDatabase } from "../../db/runtime.ts";
-import { profiles } from "../../db/schema.ts";
+import { profiles, walletIdentities } from "../../db/schema.ts";
 import { CircleFailure } from "../circles/rules.ts";
 
 const addressSchema = z.string().refine(StrKey.isValidEd25519PublicKey, "Select a Stellar account.");
@@ -43,7 +43,8 @@ export async function verifyWalletChallenge(db: CircleDatabase, userId: string, 
   return { address };
 }
 
-export async function linkedWallet(db: CircleDatabase, userId: string) {
-  const [profile] = await db.select({ address: profiles.testnetAddress }).from(profiles).where(eq(profiles.userId, userId));
-  return profile?.address ?? null;
+export async function linkedWallet(db: Pick<CircleDatabase, "select">, userId: string) {
+  const [profile] = await db.select({ address: profiles.testnetAddress, signInAddress: walletIdentities.address })
+    .from(profiles).leftJoin(walletIdentities, eq(walletIdentities.userId, profiles.userId)).where(eq(profiles.userId, userId));
+  return profile?.address ?? profile?.signInAddress ?? null;
 }

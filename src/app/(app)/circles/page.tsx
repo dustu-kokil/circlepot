@@ -1,5 +1,6 @@
 import { ArrowRight, CalendarDays, CircleDot, Clock3, Plus, SquareCheck, Wallet } from "lucide-react";
 import Link from "next/link";
+import { Suspense } from "react";
 import { WorkspaceEmpty, WorkspaceHeading } from "@/components/workspace-ui";
 import { formatUsdc } from "@/lib/stellar-amount";
 import { requirePageUser } from "@/server/auth/session";
@@ -12,15 +13,39 @@ const statusLabels = {
 const date = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
 const createLink = <Link className="site-button site-button-ink" href="/circles/new"><Plus size={17} /> Create circle</Link>;
 
+async function PendingMetric({ pending }: { pending: Promise<number | null> }) {
+  return (await pending) ?? "Unavailable";
+}
+
+type Circle = Awaited<ReturnType<typeof getWorkspaceOverview>>[number];
+
+function CircleActions({ count, due }: { count: number; due: Circle[] }) {
+  if (count === 0 && !due.length) return null;
+  return (
+    <section className="workspace-section" aria-labelledby="action-title">
+      <h2 id="action-title">Needs your action</h2>
+      <ul className="desk-panel action-list">
+        {count > 0 && <li><span><strong>Review {count} {count === 1 ? "payout proposal" : "payout proposals"}</strong><small>Your vote is needed</small></span><Link className="site-button site-button-outline" href="/approvals">Review <ArrowRight size={15} /></Link></li>}
+        {due.map((circle) => <li key={circle.id}><span><strong>Contribute {formatUsdc(circle.contribution)} USDC</strong><small>{circle.name}{circle.due_at && ` · Due ${date.format(new Date(circle.due_at))} UTC`}</small></span><Link className="site-button site-button-outline" href={`/circles/${circle.id}`}>View round <ArrowRight size={15} /></Link></li>)}
+      </ul>
+    </section>
+  );
+}
+
+async function PendingActions({ pending, due }: { pending: Promise<number | null>; due: Circle[] }) {
+  return <CircleActions count={(await pending) ?? 0} due={due} />;
+}
+
 export default async function CirclesPage() {
   const userId = await requirePageUser("/circles");
-  const [circles, pending] = await Promise.all([getWorkspaceOverview(userId), getPendingApprovalsCount(userId)]);
+  const pending = getPendingApprovalsCount(userId).catch(() => null);
+  const circles = await getWorkspaceOverview(userId);
   const { saved, contributions, onTime } = workspaceTotals(circles);
   const due = circles.filter((circle) => ["OPEN", "LATE"].includes(circle.round_status ?? "") && !circle.my_payment);
   const metrics = [
     { icon: Wallet, label: "Total saved", value: `${formatUsdc(saved)} USDC` },
     { icon: CalendarDays, label: "Payout timing", value: "After approval", note: "The pot operator signs and submits to Testnet" },
-    { icon: SquareCheck, label: "Approvals waiting", value: pending },
+    { icon: SquareCheck, label: "Approvals waiting", value: <Suspense fallback="Checking…"><PendingMetric pending={pending} /></Suspense> },
     { icon: Clock3, label: "On-time rate", value: contributions ? `${Math.round(onTime * 100 / contributions)}%` : "—" },
   ];
   return (
@@ -31,15 +56,7 @@ export default async function CirclesPage() {
           <div key={label}><dt><Icon size={17} aria-hidden="true" /> {label}</dt><dd>{value}</dd>{note && <dd className="metric-note">{note}</dd>}</div>
         ))}
       </dl>
-      {(pending > 0 || due.length > 0) && (
-        <section className="workspace-section" aria-labelledby="action-title">
-          <h2 id="action-title">Needs your action</h2>
-          <ul className="desk-panel action-list">
-            {pending > 0 && <li><span><strong>Review {pending} {pending === 1 ? "payout proposal" : "payout proposals"}</strong><small>Your vote is needed</small></span><Link className="site-button site-button-outline" href="/approvals">Review <ArrowRight size={15} /></Link></li>}
-            {due.map((circle) => <li key={circle.id}><span><strong>Contribute {formatUsdc(circle.contribution)} USDC</strong><small>{circle.name}{circle.due_at && ` · Due ${date.format(new Date(circle.due_at))} UTC`}</small></span><Link className="site-button site-button-outline" href={`/circles/${circle.id}`}>View round <ArrowRight size={15} /></Link></li>)}
-          </ul>
-        </section>
-      )}
+      <Suspense fallback={<CircleActions count={0} due={due} />}><PendingActions pending={pending} due={due} /></Suspense>
       <section className="workspace-section" aria-labelledby="circle-list-title">
         <h2 id="circle-list-title">Your circles</h2>
         {circles.length ? <div className="workspace-grid">

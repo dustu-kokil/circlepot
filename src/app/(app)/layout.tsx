@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
 import { Bell, LogOut, ShieldCheck, UserRound } from "lucide-react";
 import { AuthFeedback } from "@/components/auth-feedback";
@@ -6,23 +6,56 @@ import { FeedbackForm } from "@/components/feedback-form";
 import { AppBrand } from "@/components/app-brand";
 import { ThemeSelect } from "@/components/theme-select";
 import { WorkspaceNav } from "@/components/workspace-nav";
+import { WorkspaceWalletBanner } from "@/components/workspace-wallet-banner";
 import { signOut } from "@/app/sign-in/actions";
 import { currentUserId } from "@/server/auth/session";
 import { getPendingApprovalsCount } from "@/server/db/workspace";
+import WorkspaceLoading from "./loading";
 
 export const dynamic = "force-dynamic";
 
-export default async function AppShell({ children }: { children: ReactNode }) {
+type Pending = Promise<number | null>;
+
+async function SidebarLinks({ pending, mobile = false }: { pending: Pending; mobile?: boolean }) {
+  return <WorkspaceNav group="main" pending={(await pending) ?? 0} mobile={mobile} />;
+}
+
+function NotificationMenu({ pending }: { pending: number | null }) {
+  return (
+    <details className="desk-menu" name="workspace-tools">
+      <summary aria-label={pending ? `Notifications, ${pending} approvals waiting` : "Notifications"} className="desk-icon-button">
+        <Bell size={19} />{Boolean(pending) && <span className="desk-unread" />}
+      </summary>
+      <div className="desk-menu-panel">
+        <strong>Notifications</strong>
+        {pending === null ? <p>Open Approvals to check for votes.</p> : pending > 0 ? (
+          <Link href="/approvals">{pending} {pending === 1 ? "payout needs" : "payouts need"} your vote</Link>
+        ) : <p>You’re caught up.</p>}
+        <Link href="/profile?tab=notifications">Notification settings</Link>
+      </div>
+    </details>
+  );
+}
+
+async function WorkspaceNotifications({ pending }: { pending: Pending }) {
+  return <NotificationMenu pending={await pending} />;
+}
+
+export default function AppShell({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<WorkspaceLoading />}><SignedInWorkspace>{children}</SignedInWorkspace></Suspense>;
+}
+
+async function SignedInWorkspace({ children }: { children: ReactNode }) {
   const userId = await currentUserId();
   if (!userId) return children;
-  const pending = await getPendingApprovalsCount(userId);
+  const pending = getPendingApprovalsCount(userId).catch(() => null);
   return (
     <div className="desk-shell">
       <AuthFeedback signedIn />
       <a className="site-skip" href="#workspace-content">Skip to content</a>
       <aside className="desk-sidebar">
         <AppBrand href="/circles" />
-        <WorkspaceNav group="main" pending={pending} />
+        <Suspense fallback={<WorkspaceNav group="main" pending={0} />}><SidebarLinks pending={pending} /></Suspense>
         <div className="desk-help"><p>Help &amp; proof</p><WorkspaceNav group="help" pending={0} /></div>
       </aside>
       <div className="desk-content">
@@ -30,16 +63,7 @@ export default async function AppShell({ children }: { children: ReactNode }) {
           <p className="site-network"><span /> Stellar Testnet</p>
           <div className="desk-top-actions">
             <ThemeSelect />
-            <details className="desk-menu" name="workspace-tools">
-              <summary aria-label={pending ? `Notifications, ${pending} approvals waiting` : "Notifications"} className="desk-icon-button">
-                <Bell size={19} />{pending > 0 && <span className="desk-unread" />}
-              </summary>
-              <div className="desk-menu-panel">
-                <strong>Notifications</strong>
-                {pending > 0 ? <Link href="/approvals">{pending} {pending === 1 ? "payout needs" : "payouts need"} your vote</Link> : <p>You’re caught up.</p>}
-                <Link href="/profile?tab=notifications">Notification settings</Link>
-              </div>
-            </details>
+            <Suspense fallback={<NotificationMenu pending={null} />}><WorkspaceNotifications pending={pending} /></Suspense>
             <details className="desk-menu" name="workspace-tools">
               <summary className="desk-icon-button desk-avatar" aria-label="Account menu"><UserRound size={18} /></summary>
               <div className="desk-menu-panel">
@@ -50,9 +74,14 @@ export default async function AppShell({ children }: { children: ReactNode }) {
             </details>
           </div>
         </header>
-        <main id="workspace-content" className="desk-main">{children}</main>
+        <main id="workspace-content" className="desk-main">
+          <Suspense fallback={<section className="wallet-banner" role="status">Checking wallet…</section>}>
+            <WorkspaceWalletBanner userId={userId} />
+          </Suspense>
+          {children}
+        </main>
       </div>
-      <WorkspaceNav group="main" pending={pending} mobile />
+      <Suspense fallback={<WorkspaceNav group="main" pending={0} mobile />}><SidebarLinks pending={pending} mobile /></Suspense>
     </div>
   );
 }

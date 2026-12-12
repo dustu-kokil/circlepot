@@ -1,10 +1,11 @@
 import { z } from "zod";
 import { fitsStellarAmount, parseUsdc } from "../../../lib/stellar-amount.ts";
 import { isStellarAccount } from "../../integrations/stellar/horizon.ts";
+import { inviteTokenSchema } from "../../../lib/circle-identifiers.ts";
 
 export const demoDestination = "vietqr-demo";
-export const circleIdSchema = z.uuid();
-export const inviteTokenSchema = z.string().regex(/^[a-f0-9]{64}$/);
+export { circleIdSchema } from "../../../lib/circle-identifiers.ts";
+export { inviteTokenSchema };
 
 function isTimeZone(timeZone: string) {
   try {

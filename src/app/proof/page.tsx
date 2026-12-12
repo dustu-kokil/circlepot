@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { PublicFrame } from "@/components/public-frame";
 import { ContractProof } from "@/components/contract-proof";
 import { SystemStatus } from "@/components/system-status";
@@ -13,7 +14,11 @@ export default async function ProofAndStatusPage({ searchParams }: { searchParam
   return (
     <PublicFrame>
       <div className="proof-tabs"><WorkspaceTabs path="/proof" selected={selected} tabs={tabs} /></div>
-      {selected === "status" ? <SystemStatus /> : <ContractProof />}
+      {selected === "status" ? (
+        <Suspense fallback={<div className="site-intro" role="status"><h1>System status.</h1><p>Checking services…</p></div>}>
+          <SystemStatus />
+        </Suspense>
+      ) : <ContractProof />}
     </PublicFrame>
   );
 }

@@ -1,4 +1,5 @@
 import { ArrowUpRight, Box, FileText, ShieldAlert, ShieldCheck, Vote } from "lucide-react";
+import { Suspense } from "react";
 import evidence from "../../contracts/circle-registry/testnet-proof.json";
 import { readTestnetProof, sorobanProofSchema } from "@/server/integrations/stellar/soroban-proof";
 
@@ -13,22 +14,16 @@ const transactions = [
 ];
 const number = new Intl.NumberFormat("en");
 
-export async function ContractProof() {
-  const live = await readTestnetProof(proof).catch(() => null);
-  const StatusIcon = live ? ShieldCheck : ShieldAlert;
+type LiveProof = Awaited<ReturnType<typeof readTestnetProof>>;
 
+function ProofSummary({ live }: { live?: LiveProof | null }) {
+  const StatusIcon = live ? ShieldCheck : ShieldAlert;
   return (
-    <>
-      <div className="site-intro proof-intro">
-        <p className="site-network"><span /> Stellar Testnet</p>
-        <h1>On-chain approval proof</h1>
-        <p>Follow the deployed Soroban contract, the proposed terms, and the wallet votes for a demonstration round.</p>
-      </div>
-      <section className="proof-summary" aria-labelledby="proof-summary-title">
+    <section className="proof-summary" aria-labelledby="proof-summary-title" aria-busy={live === undefined}>
         <div className="proof-summary-heading">
           <span className="landing-icon"><StatusIcon size={24} strokeWidth={1.6} /></span>
           <div>
-            <h2 id="proof-summary-title">{live ? "Approval verified on Testnet" : "Live verification unavailable"}</h2>
+            <h2 id="proof-summary-title">{live ? "Approval verified on Testnet" : live === undefined ? "Checking Testnet…" : "Live verification unavailable"}</h2>
             <p>{live ? `Round ${proof.round} reached quorum with ${live.approvals} wallet approvals on the same terms.` : "The recorded deployment, proposal, and vote receipts are available below."}</p>
           </div>
         </div>
@@ -37,7 +32,23 @@ export async function ContractProof() {
           <div><dt>Approvals required</dt><dd>{proof.threshold} of {proof.members.length}</dd></div>
           <div><dt>Verified ledger</dt><dd>{live ? number.format(live.latestLedger) : <span aria-label="Unavailable">—</span>}</dd></div>
         </dl>
-      </section>
+    </section>
+  );
+}
+
+async function LiveContractSummary() {
+  return <ProofSummary live={await readTestnetProof(proof).catch(() => null)} />;
+}
+
+export function ContractProof() {
+  return (
+    <>
+      <div className="site-intro proof-intro">
+        <p className="site-network"><span /> Stellar Testnet</p>
+        <h1>On-chain approval proof</h1>
+        <p>Follow the deployed Soroban contract, the proposed terms, and the wallet votes for a demonstration round.</p>
+      </div>
+      <Suspense fallback={<ProofSummary />}><LiveContractSummary /></Suspense>
 
       <div className="proof-grid">
         <section className="proof-panel" aria-labelledby="proof-transaction-title">

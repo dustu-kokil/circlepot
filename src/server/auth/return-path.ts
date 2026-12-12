@@ -1,4 +1,4 @@
-import { circleIdSchema, inviteTokenSchema } from "../domain/circles/rules.ts";
+import { circleIdSchema, inviteTokenSchema } from "../../lib/circle-identifiers.ts";
 
 export const authReturnCookie = "circlepot_auth_next";
 export const authPath = "/auth";
