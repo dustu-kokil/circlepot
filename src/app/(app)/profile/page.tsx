@@ -2,6 +2,7 @@ import Image from "next/image";
 import sampleQr from "../../../../assets/vietqr-demo.png";
 import { and, eq, isNotNull } from "drizzle-orm";
 import Link from "next/link";
+import { FeedbackForm } from "@/components/feedback-form";
 import { WorkspaceNav } from "@/components/workspace-nav";
 import { WorkspaceHeading, WorkspaceTabs } from "@/components/workspace-ui";
 import { formatUsdc } from "@/lib/stellar-amount";
@@ -20,7 +21,7 @@ const tabs = [
   { id: "notifications", label: "Notifications" },
 ] as const;
 
-export default async function ProfilePage({ searchParams }: { searchParams: Promise<{ tab?: string; saved?: string; error?: string }> }) {
+export default async function ProfilePage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const userId = await requirePageUser("/profile");
   const query = await searchParams;
   const selected = tabs.find((tab) => tab.id === query.tab)?.id ?? "overview";
@@ -73,30 +74,28 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
           {/* Optional: the member can publish and later revoke a shareable summary. */}
           <p>Anyone with the link can see these totals. The summary excludes your name, email, and circle names.</p>
           {passport && <Link className="site-text-link" href={passport}>Open shareable passport</Link>}
-          <form action={changePassport}><input type="hidden" name="share" value={passport ? "off" : "on"} />
+          <FeedbackForm action={changePassport}><input type="hidden" name="share" value={passport ? "off" : "on"} />
             <button type="submit" className="site-button site-button-outline">{passport ? "Disable sharing" : "Create shareable link"}</button>
-          </form>
+          </FeedbackForm>
         </>}
         {selected === "security" && <>
           <h2>Sessions</h2>
           <ul className="event-list"><li><strong>Current browser</strong><span className="badge badge-status">GitHub session</span></li></ul>
-          {query.error && <p className="notice notice-error" role="alert">Could not sign out all devices. Please try again.</p>}
-          <form action={signOutAllDevices}><button className="site-button site-button-outline" type="submit">Sign out all devices</button></form>
+          <FeedbackForm action={signOutAllDevices}><button className="site-button site-button-outline" type="submit">Sign out all devices</button></FeedbackForm>
           <h2>Passkeys</h2><button type="button" className="site-button site-button-outline" disabled>Coming soon</button>
           <Link className="site-text-link" href="/security">CirclePot security</Link>
         </>}
         {selected === "notifications" && <>
           <h2>Email preferences</h2>
           <p>Preferences are saved to your account. Email delivery is pending.</p>
-          {query.saved && <p role="status">Preferences saved.</p>}
-          <form action={saveReminders}>
+          <FeedbackForm action={saveReminders}>
             <fieldset><legend className="sr-only">Send me email when</legend>
               <label><input name="due" type="checkbox" defaultChecked={reminders.due} /> A contribution is due</label>
               <label><input name="approval" type="checkbox" defaultChecked={reminders.approval} /> A payout rehearsal needs my approval</label>
               <label><input name="payout" type="checkbox" defaultChecked={reminders.payout} /> A payout completes</label>
             </fieldset>
             <button type="submit" className="site-button site-button-ink">Save preferences</button>
-          </form>
+          </FeedbackForm>
         </>}
       </section>
       <section className="workspace-section workspace-mobile-help"><h2>Help &amp; proof</h2><WorkspaceNav group="help" pending={0} /></section>
