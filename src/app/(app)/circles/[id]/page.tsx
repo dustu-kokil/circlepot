@@ -1,6 +1,7 @@
 import { ArrowUpRight, Check, Calendar, ListChecks, ShieldCheck, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { FeedbackForm } from "@/components/feedback-form";
 import { PayoutVoteActions } from "@/components/payout-vote-actions";
 import { updateAuditListing } from "../actions";
 import { CircleOrganizerActions } from "@/components/circle-forms";
@@ -67,7 +68,7 @@ export default async function CirclePage({ params }: { params: Promise<{ id: str
           {circle.status === "PROVISIONING" && <p className="section-note">Terms and destinations are locked. Contributions open after the testnet wallet is ready.</p>}
           {circle.isOrganizer && circle.status === "FORMING" && <CircleOrganizerActions circleId={id} isFull={isFull} />}
         </section>
-        {["PROVISIONING", "ACTIVE"].includes(circle.status) && <ContributionPanel ledger={circle.ledger} />}
+        {["PROVISIONING", "ACTIVE"].includes(circle.status) && <ContributionPanel key={id} ledger={circle.ledger} payoutStatus={circle.payout?.status} />}
         {circle.ledger.round?.status === "FUNDED" && (
           <section className="card" aria-labelledby="settlement-title">
             <div className="section-heading"><span className="tile-icon"><ShieldCheck size={19} /></span><h2 id="settlement-title">Settlement pending</h2></div>
@@ -97,11 +98,11 @@ export default async function CirclePage({ params }: { params: Promise<{ id: str
         </section>
         {circle.isOrganizer && <section className="card workspace-profile workspace-stack" aria-labelledby="circle-settings-title">
           <h2 id="circle-settings-title">Circle settings</h2>
-          <form action={updateAuditListing.bind(null, id)}>
+          <FeedbackForm action={updateAuditListing.bind(null, id)}>
             <label><input type="checkbox" name="listed" defaultChecked={circle.auditListed} /> Make audit page public</label>
             <p>List the circle’s name and its Testnet activity in Explore. An existing audit link can still be shared separately.</p>
             <button type="submit" className="site-button site-button-outline">Save visibility</button>
-          </form>
+          </FeedbackForm>
         </section>}
         <section className="card" aria-labelledby="circle-activity-title">
           <div className="section-heading"><span className="tile-icon"><ListChecks size={19} /></span><h2 id="circle-activity-title">Recent activity</h2></div>

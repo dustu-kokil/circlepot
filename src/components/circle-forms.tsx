@@ -4,6 +4,7 @@ import { ArrowRight, Copy, Link as LinkIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { useActionFeedback } from "./action-feedback";
 import { readError, submitCircle } from "@/lib/workspace-request";
 import { invitePath } from "@/server/auth/return-path";
 import { demoDestination } from "@/server/domain/circles/rules";
@@ -20,6 +21,7 @@ function DestinationConfirmation() {
 }
 
 function InviteLink({ circleId, invitation }: { circleId: string; invitation: Invite }) {
+  const notify = useActionFeedback();
   const [copied, setCopied] = useState(false);
   const path = invitePath(circleId, invitation.token);
   const link = new URL(path, window.location.origin).toString();
@@ -33,7 +35,9 @@ function InviteLink({ circleId, invitation }: { circleId: string; invitation: In
           try {
             await navigator.clipboard.writeText(link);
             setCopied(true);
+            notify({ tone: "success", title: "Invitation copied" });
           } catch {
+            notify({ tone: "error", title: "Could not copy invitation", detail: "Select and copy the link manually." });
             document.getElementById("circle-invite")?.focus();
           }
         }}><Copy size={16} /> {copied ? "Copied" : "Copy"}</button>
@@ -45,6 +49,7 @@ function InviteLink({ circleId, invitation }: { circleId: string; invitation: In
 
 export function CircleCreateForm() {
   const [pending, setPending] = useState(false);
+  const notify = useActionFeedback();
   const [error, setError] = useState("");
   const [created, setCreated] = useState<{ id: string; invitation: Invite }>();
 
@@ -64,8 +69,11 @@ export function CircleCreateForm() {
         timeZone: form.get("timeZone"),
         destination: form.get("destination"),
       }));
+      notify({ tone: "success", title: "Circle created", detail: "Share the invitation to fill the member slots." });
     } catch (cause) {
-      setError(readError(cause));
+      const message = readError(cause);
+      setError(message);
+      notify({ tone: "error", title: "Circle action failed", detail: message });
     } finally {
       setPending(false);
     }
@@ -94,7 +102,7 @@ export function CircleCreateForm() {
         <p className="workspace-description">Approvals require a strict majority. You take the first payout slot, and invited members fill the remaining slots as they join.</p>
         <DestinationConfirmation />
       </div>
-      {error && <p className="notice notice-error form-wide" role="alert">{error}</p>}
+      {error && <p className="notice notice-error form-wide">{error}</p>}
       <div className="form-wide"><button type="submit" className="button button-primary" disabled={pending}>{pending ? "Creating circle…" : "Create circle"} <ArrowRight size={16} /></button></div>
     </form>
   );
@@ -103,6 +111,7 @@ export function CircleCreateForm() {
 export function CircleJoinForm({ circleId, token }: { circleId: string; token: string }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
+  const notify = useActionFeedback();
   const [error, setError] = useState("");
 
   async function join(event: FormEvent<HTMLFormElement>) {
@@ -112,9 +121,12 @@ export function CircleJoinForm({ circleId, token }: { circleId: string; token: s
     setError("");
     try {
       await submitCircle(`/api/circles/${circleId}/join`, { token, destination: form.get("destination") });
+      notify({ tone: "success", title: "Joined the circle" });
       router.replace(`/circles/${circleId}`);
     } catch (cause) {
-      setError(readError(cause));
+      const message = readError(cause);
+      setError(message);
+      notify({ tone: "error", title: "Circle action failed", detail: message });
       setPending(false);
     }
   }
@@ -122,7 +134,7 @@ export function CircleJoinForm({ circleId, token }: { circleId: string; token: s
   return (
     <form className="workspace-action" onSubmit={join}>
       <DestinationConfirmation />
-      {error && <p className="notice notice-error" role="alert">{error}</p>}
+      {error && <p className="notice notice-error">{error}</p>}
       <button className="button button-primary" type="submit" disabled={pending}>{pending ? "Joining circle…" : "Accept terms and join"} <ArrowRight size={16} /></button>
     </form>
   );
@@ -131,6 +143,7 @@ export function CircleJoinForm({ circleId, token }: { circleId: string; token: s
 export function CircleOrganizerActions({ circleId, isFull }: { circleId: string; isFull: boolean }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
+  const notify = useActionFeedback();
   const [error, setError] = useState("");
   const [invitation, setInvitation] = useState<Invite>();
 
@@ -140,20 +153,24 @@ export function CircleOrganizerActions({ circleId, isFull }: { circleId: string;
     try {
       if (action === "invite") {
         setInvitation(await submitCircle<Invite>(`/api/circles/${circleId}/invite`, {}));
+        notify({ tone: "success", title: "Invitation generated" });
         setPending(false);
       } else {
         await submitCircle(`/api/circles/${circleId}/start`, {});
+        notify({ tone: "success", title: "Circle started", detail: "The Testnet wallet check is queued." });
         router.refresh();
       }
     } catch (cause) {
-      setError(readError(cause));
+      const message = readError(cause);
+      setError(message);
+      notify({ tone: "error", title: "Circle action failed", detail: message });
       setPending(false);
     }
   }
 
   return (
     <div className="workspace-action">
-      {error && <p className="notice notice-error" role="alert">{error}</p>}
+      {error && <p className="notice notice-error">{error}</p>}
       {isFull ? (
         <>
           <p className="workspace-description">Starting locks the circle’s terms and destinations and queues wallet setup.</p>

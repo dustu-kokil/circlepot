@@ -1,0 +1,311 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import { chromium, type Page } from "playwright-core";
+import { eq, sql } from "drizzle-orm";
+import { circles, contributions, events, profiles } from "../../src/server/db/schema.ts";
+import { createTestDatabase, listen, startTestApp, startTestAuth, stopHttp, testPerson } from "./local-fixtures.ts";
+import { testLedger } from "./test-ledger.ts";
+
+const portProbe = createServer();
+const origin = await listen(portProbe);
+await stopHttp(portProbe);
+
+const people = ["An", "Linh", "Minh", "Casey"].map(testPerson);
+const fixture = await createTestDatabase(people);
+const auth = await startTestAuth(origin, people);
+let app: Awaited<ReturnType<typeof startTestApp>> | undefined;
+let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+const browserErrors: string[] = [];
+
+const feedback = (page: Page) => page.getByRole("region", { name: "Action feedback", exact: true });
+
+async function expectAlert(page: Page, title: string, tone: "success" | "error", dismiss = true) {
+  const card = feedback(page);
+  await card.getByText(title, { exact: true }).waitFor({ timeout: 15_000 });
+  assert.equal(await card.getAttribute("data-tone"), tone);
+  const bounds = await card.boundingBox();
+  const viewport = page.viewportSize();
+  assert.ok(bounds && viewport);
+  assert.ok(Math.abs(bounds.y + bounds.height / 2 - viewport.height / 2) < 2, "Alert is vertically centered");
+  assert.ok(Math.abs(bounds.x + bounds.width / 2 - viewport.width / 2) < 2, "Alert is horizontally centered");
+  if (dismiss) await card.getByRole("button", { name: "Dismiss alert" }).click();
+}
+
+async function open(page: Page, path: string) {
+  await page.goto(origin + path, { waitUntil: "networkidle" });
+}
+
+async function signIn(page: Page, person: number, path = "/circles") {
+  await page.context().addCookies([{ name: "fixture-account", value: people[person].id, url: auth.origin }]);
+  await open(page, path);
+  await page.getByRole("button", { name: "Continue with GitHub" }).click();
+  await page.waitForURL((url) => url.pathname === new URL(path, origin).pathname);
+  await expectAlert(page, "Signed in to CirclePot", "success");
+}
+
+async function createPage(width = 1440, scheme: "light" | "dark" = "light") {
+  assert.ok(browser);
+  const context = await browser.newContext({ colorScheme: scheme, reducedMotion: "reduce", viewport: { width, height: 900 } });
+  const page = await context.newPage();
+  page.setDefaultTimeout(15_000);
+  page.on("pageerror", (error) => { browserErrors.push(error.message); });
+  return page;
+}
+
+async function checkTheme(page: Page) {
+  const appearance = page.getByRole("combobox", { name: "Appearance" });
+  await open(page, "/");
+  const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const light = await background();
+  assert.equal(await appearance.inputValue(), "system");
+  await page.emulateMedia({ colorScheme: "dark" });
+  const dark = await background();
+  assert.notEqual(dark, light);
+  await appearance.selectOption("light");
+  await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
+  await open(page, "/sign-in");
+  assert.equal(await appearance.inputValue(), "light");
+  assert.equal(await background(), light);
+  await appearance.selectOption("dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  assert.equal(await background(), dark);
+  await appearance.selectOption("system");
+  assert.equal(await background(), light);
+}
+
+async function createCircle(page: Page, name: string) {
+  await open(page, "/circles/new");
+  await page.getByRole("textbox", { name: "Circle name" }).fill(name);
+  await page.getByRole("checkbox", { name: /confirm the Vietnam/i }).check();
+  await page.locator("[name=contribution]").fill("invalid");
+  await page.getByRole("button", { name: "Create circle" }).click();
+  await expectAlert(page, "Circle action failed", "error");
+  await page.locator("[name=contribution]").fill("20.00");
+  await page.getByRole("button", { name: "Create circle" }).click();
+  await expectAlert(page, "Circle created", "success");
+  return new URL(await page.getByRole("textbox", { name: "Invitation link" }).inputValue());
+}
+
+try {
+  app = await startTestApp(new URL(origin).port, {
+    APP_BASE_URL: origin,
+    DATABASE_URL: fixture.url,
+    NEXT_PUBLIC_SUPABASE_URL: auth.origin,
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "local-e2e-publishable-key",
+  });
+  browser = await chromium.launch({ executablePath: process.env.CIRCLEPOT_E2E_CHROMIUM, headless: true });
+  const admin = await createPage();
+  const member = await createPage();
+  const third = await createPage(390, "dark");
+  const observer = await createPage();
+  const stellar = testLedger(fixture.db);
+
+  await checkTheme(observer);
+  const protectedPage = await observer.request.get(origin + "/approvals", { maxRedirects: 0 });
+  assert.equal(protectedPage.status(), 307);
+  assert.match(protectedPage.headers().location, /\/sign-in\?next=%2Fapprovals/);
+  assert.equal((await observer.request.get(origin + "/api/activity/export")).status(), 401);
+  await observer.getByRole("button", { name: "Continue with GitHub" }).click();
+  await expectAlert(observer, "GitHub sign-in could not complete", "error");
+  await signIn(admin, 0);
+  await admin.getByRole("heading", { name: "No circles yet" }).waitFor();
+  console.log("PASS OAuth redirect and callback, denied sign-in, protected routes, and appearance modes");
+
+  const oldInvite = await createCircle(admin, "E2E savings circle");
+  const circlePath = oldInvite.pathname.replace(/\/join$/, "");
+  const circleId = circlePath.split("/").at(-1) as string;
+  await admin.getByRole("link", { name: "Open circle" }).click();
+  await admin.getByRole("button", { name: "Generate invitation" }).click();
+  await expectAlert(admin, "Invitation generated", "success");
+  const invite = new URL(await admin.getByRole("textbox", { name: "Invitation link" }).inputValue());
+  assert.notEqual(invite.search, oldInvite.search);
+
+  await signIn(member, 1, invite.pathname + invite.search);
+  await open(member, oldInvite.pathname + oldInvite.search);
+  await expectAlert(member, "Invitation unavailable", "error");
+  await open(member, invite.pathname + invite.search);
+  await member.getByRole("checkbox", { name: /confirm the Vietnam/i }).check();
+  await member.getByRole("button", { name: "Accept terms and join" }).click();
+  await expectAlert(member, "Joined the circle", "success");
+  await member.waitForURL(origin + circlePath);
+  await signIn(third, 2, invite.pathname + invite.search);
+  await third.getByRole("checkbox", { name: /confirm the Vietnam/i }).check();
+  await third.getByRole("button", { name: "Accept terms and join" }).click();
+  await expectAlert(third, "Joined the circle", "success");
+  await third.waitForURL(origin + circlePath);
+  await signIn(observer, 3);
+  assert.equal((await observer.request.get(origin + "/api/circles/" + circleId)).status(), 404);
+  assert.equal((await member.request.post(origin + "/api/circles/" + circleId + "/start", { data: {}, headers: { Origin: origin } })).status(), 404);
+  await open(admin, circlePath);
+  await admin.getByRole("button", { name: "Start circle" }).click();
+  await expectAlert(admin, "Circle started", "success");
+  await admin.getByRole("heading", { name: "Testnet wallet setup" }).waitFor();
+  console.log("PASS invalid circle inputs, invites and rotation, three member sessions, and organizer permissions");
+
+  await stellar.attach(circleId);
+  await admin.getByRole("button", { name: "Refresh status" }).click();
+  await admin.getByRole("heading", { name: "Round 1 contributions" }).waitFor();
+  await admin.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+  await admin.getByRole("button", { name: "Copy your text memo" }).click();
+  await expectAlert(admin, "Your text memo copied", "success", false);
+  await feedback(admin).waitFor({ state: "hidden", timeout: 7_000 });
+  await stellar.pay(circleId, 0, { amount: 1n });
+  await admin.getByRole("button", { name: "Refresh status" }).click();
+  await expectAlert(admin, "Payment needs review", "error");
+  await admin.getByText("Wrong amount", { exact: true }).waitFor();
+  await open(member, circlePath);
+  assert.equal(await member.getByText("Wrong amount", { exact: true }).count(), 0);
+
+  // Use the browser's own member memo to apply the transfer to the active account.
+  const memo = await admin.getByRole("textbox", { name: "Your text memo" }).inputValue();
+  await stellar.pay(circleId, 0, { memo });
+  await admin.getByRole("button", { name: "Refresh status" }).click();
+  await expectAlert(admin, "Contribution confirmed", "success");
+  await admin.getByRole("link", { name: /View your confirmed payment/ }).waitFor();
+  await stellar.pay(circleId, 1, { memo: await member.getByRole("textbox", { name: "Your text memo" }).inputValue() });
+  await open(third, circlePath);
+  await stellar.pay(circleId, 2, { memo: await third.getByRole("textbox", { name: "Your text memo" }).inputValue() });
+  await stellar.tick();
+  assert.equal((await fixture.db.select().from(contributions)).length, 3);
+  await stellar.tick();
+  assert.equal((await fixture.db.select().from(contributions)).length, 3);
+
+  for (const page of [admin, member, third]) await open(page, "/approvals");
+  const pendingBadge = admin.getByRole("navigation", { name: "Workspace", exact: true }).getByLabel("1 payouts waiting for your vote");
+  await pendingBadge.waitFor();
+  await admin.getByRole("button", { name: "Approve rehearsal" }).click();
+  await expectAlert(admin, "Approval recorded", "success");
+  await admin.getByRole("heading", { name: "No votes waiting" }).waitFor();
+  assert.equal(await pendingBadge.count(), 0);
+  await member.getByRole("button", { name: "Approve rehearsal" }).click();
+  await expectAlert(member, "Approval recorded", "success");
+  await third.getByRole("button", { name: "Reject rehearsal" }).click();
+  await expectAlert(third, "Vote could not be recorded", "error");
+  await open(admin, circlePath);
+  await admin.getByText("2 of 2 member approvals recorded.").waitFor();
+  await stellar.tick();
+  await admin.getByRole("button", { name: "Refresh status" }).click();
+  await expectAlert(admin, "Settlement is on hold", "error");
+  await admin.getByRole("heading", { name: "Settlement pending" }).waitFor();
+  await open(admin, "/approvals?tab=completed");
+  await admin.getByText("Settlement held", { exact: true }).waitFor();
+  console.log("PASS wallet setup, invalid and confirmed transfers, reconciliation replay, vote badge, quorum, stale vote, and held settlement");
+
+  await open(admin, "/activity");
+  await admin.locator("select[name=type]").selectOption("Contribution");
+  await admin.getByRole("button", { name: "Apply filters" }).click();
+  await admin.waitForURL(/type=Contribution/);
+  await admin.locator("tbody tr").nth(2).waitFor();
+  assert.equal(await admin.locator("tbody tr").count(), 3);
+  const file = admin.waitForEvent("download");
+  await admin.getByRole("button", { name: "Export CSV" }).click();
+  await expectAlert(admin, "Activity CSV ready", "success");
+  const download = await file;
+  assert.equal(download.suggestedFilename(), "circlepot-activity.csv");
+  const csv = await readFile(await download.path(), "utf8");
+  assert.match(csv, /^Date \(UTC\),Circle,Type,Amount \(USDC\),Status,Proof/);
+  assert.equal(csv.match(/https:\/\/stellar\.expert\/explorer\/testnet\/tx\/[a-f0-9]{64}/g)?.length, 3);
+  assert.ok(!csv.includes(memo));
+  await admin.route("**/api/activity/export?*", (route) => route.fulfill({ status: 413, body: "Narrow the date range." }));
+  await admin.getByRole("button", { name: "Export CSV" }).click();
+  await expectAlert(admin, "Activity export failed", "error");
+  await admin.unroute("**/api/activity/export?*");
+  await open(admin, "/activity?type=Refund");
+  await admin.getByRole("heading", { name: "No activity found" }).waitFor();
+  await fixture.db.insert(events).values(Array.from({ length: 16 }, (_, index) => ({
+    id: randomUUID(), circleId, type: "PAYOUT_DECLINED" as const, createdAt: new Date(Date.now() - index * 1_000),
+  })));
+  await open(admin, "/activity?type=Payout&status=Declined");
+  await admin.locator("tbody tr").nth(14).waitFor();
+  await admin.getByRole("link", { name: "Next", exact: true }).click();
+  await admin.waitForURL(/page=2/);
+  await admin.getByText("Page 2", { exact: true }).waitFor();
+  assert.equal(await admin.locator("tbody tr").count(), 1);
+  await open(admin, "/activity?type=Payout&from=2000-01-01&to=2000-01-02");
+  await admin.getByRole("heading", { name: "No activity found" }).waitFor();
+
+  const publicPath = "/public/circles/" + circleId;
+  assert.equal((await observer.request.get(origin + publicPath)).status(), 404);
+  await open(admin, circlePath);
+  await admin.getByRole("checkbox", { name: "Make audit page public" }).check();
+  await admin.getByRole("button", { name: "Save visibility" }).click();
+  await expectAlert(admin, "Audit listed in Explore", "success");
+  assert.equal((await fixture.db.select().from(circles).where(eq(circles.id, circleId)))[0].auditListed, true);
+  await open(observer, "/explore");
+  await observer.getByRole("link", { name: /E2E savings circle/ }).click();
+  await observer.getByRole("heading", { name: "Public circle audit" }).waitFor();
+  assert.ok(!(await observer.locator("main").innerText()).includes(memo));
+  await admin.getByRole("checkbox", { name: "Make audit page public" }).uncheck();
+  await admin.getByRole("button", { name: "Save visibility" }).click();
+  await expectAlert(admin, "Audit removed from Explore", "success");
+  assert.equal((await observer.request.get(origin + publicPath)).status(), 404);
+  console.log("PASS Activity filters and CSV result alerts, public audit listing, and unlisting");
+
+  await open(admin, "/profile");
+  await admin.getByText(people[0].email, { exact: true }).waitFor();
+  await admin.getByRole("link", { name: "Payout account", exact: true }).click();
+  await admin.getByAltText("Fictional VietQR sandbox sample").waitFor();
+  await admin.getByRole("link", { name: "Notifications", exact: true }).click();
+  await fixture.db.execute(sql`alter table circlepot.profiles add constraint e2e_due_disabled check (not (email_reminders->>'due')::boolean)`);
+  const due = admin.getByRole("checkbox", { name: "A contribution is due" });
+  await due.check();
+  await admin.getByRole("button", { name: "Save preferences" }).click();
+  await expectAlert(admin, "Preferences could not be saved", "error");
+  await fixture.db.execute(sql`alter table circlepot.profiles drop constraint e2e_due_disabled`);
+  await due.check();
+  await admin.getByRole("button", { name: "Save preferences" }).click();
+  await expectAlert(admin, "Preferences saved", "success");
+  assert.equal((await fixture.db.select().from(profiles).where(eq(profiles.userId, people[0].id)))[0].emailReminders.due, true);
+  await open(admin, "/profile?tab=passport");
+  await admin.getByRole("button", { name: "Create shareable link" }).click();
+  await expectAlert(admin, "Passport link ready", "success");
+  const shared = await admin.getByRole("link", { name: "Open shareable passport" }).getAttribute("href");
+  assert.ok(shared);
+  assert.equal((await observer.request.get(shared)).status(), 200);
+  await admin.getByRole("button", { name: "Disable sharing" }).click();
+  await expectAlert(admin, "Passport sharing disabled", "success");
+  assert.equal((await observer.request.get(shared)).status(), 404);
+
+  for (const [alias, location] of [["/contract-proof", "/proof"], ["/system-status", "/proof?tab=status"]]) {
+    const response = await observer.request.get(origin + alias, { maxRedirects: 0 });
+    assert.equal(response.status(), 308);
+    assert.ok(response.headers().location.endsWith(location));
+  }
+  await open(observer, "/proof");
+  await observer.getByRole("heading", { name: "On-chain approval proof" }).waitFor();
+  await observer.getByRole("link", { name: "System status", exact: true }).first().click();
+  await observer.getByRole("heading", { name: "System status." }).waitFor();
+  await open(observer, "/walkthrough");
+  await observer.getByRole("heading", { name: "Your first savings circle." }).waitFor();
+  for (const path of ["/circles", "/approvals", "/activity", "/explore", "/profile"]) {
+    await open(third, path);
+    await third.getByRole("navigation", { name: "Mobile workspace" }).locator('[aria-current="page"]').waitFor();
+    assert.equal(await third.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  }
+
+  await open(admin, "/profile?tab=security");
+  auth.failLogout(true);
+  await admin.getByRole("button", { name: "Sign out all devices" }).click();
+  await expectAlert(admin, "Could not sign out all devices", "error");
+  auth.failLogout(false);
+  await admin.getByRole("button", { name: "Sign out all devices" }).click();
+  await expectAlert(admin, "Signed out on all devices", "success");
+  assert.equal((await admin.request.get(origin + "/api/activity/export")).status(), 401);
+  await open(observer, "/circles");
+  await observer.locator('summary[aria-label="Account menu"]').click();
+  await observer.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expectAlert(observer, "Signed out", "success");
+  assert.equal((await observer.request.get(origin + "/api/activity/export")).status(), 401);
+  assert.deepEqual(browserErrors, []);
+  console.log("PASS profile save failure and retry, passport revocation, proof and status, mobile navigation, and sign-out");
+} catch (error) {
+  console.error(app?.logs());
+  throw error;
+} finally {
+  await browser?.close();
+  await app?.close();
+  await auth.close();
+  await fixture.close();
+}

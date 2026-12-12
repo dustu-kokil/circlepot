@@ -2,6 +2,8 @@ import { ArrowLeft, ArrowRight, CircleAlert, Github } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ThemeSelect } from "@/components/theme-select";
+import { AuthFeedback } from "@/components/auth-feedback";
+import { FeedbackOnMount } from "@/components/action-feedback";
 import { AppBrand } from "@/components/app-brand";
 import { CircleFlowArt } from "@/components/circle-flow-art";
 import { workspaceConfigured } from "@/server/auth/config";
@@ -11,7 +13,7 @@ import { signInWithGitHub } from "./actions";
 import { SignInPanels } from "./sign-in-panels";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Sign in Â· CirclePot" };
+export const metadata = { title: "Sign in - CirclePot" };
 
 export default async function SignInPage({ searchParams }: {
   searchParams: Promise<{ next?: string; error?: string }>;
@@ -23,6 +25,8 @@ export default async function SignInPage({ searchParams }: {
 
   return (
     <div className="public-site sign-in-site">
+      <AuthFeedback signedIn={false} />
+      {query.error && <FeedbackOnMount tone="error" title="GitHub sign-in could not complete" detail="Try signing in again." />}
       <header className="site-boundary sign-in-header">
         <Link className="site-button site-button-outline" href="/"><ArrowLeft size={16} /> Home</Link>
         <div className="sign-in-tools"><ThemeSelect /><AppBrand /></div>
@@ -32,10 +36,10 @@ export default async function SignInPage({ searchParams }: {
           <section className="sign-in-panel" aria-labelledby="sign-in-title">
             <p className="site-network"><span /> Stellar Testnet</p>
             <h1 id="sign-in-title">Sign in to CirclePot</h1>
-            <p className="sign-in-description">{next.includes("/join?") ? "Continue with GitHub to accept your circle invitation." : "Create a savings circle or join one youâ€™ve been invited to."}</p>
+            <p className="sign-in-description">{next.includes("/join?") ? "Continue with GitHub to accept your circle invitation." : "Create a savings circle or join one you have been invited to."}</p>
             {configured ? (
               <form className="sign-in-form" action={signInWithGitHub}>
-                {query.error && <p className="sign-in-error" role="alert"><CircleAlert size={17} aria-hidden="true" /> <span>GitHub sign-in didnâ€™t complete. Try again.</span></p>}
+                {query.error && <p className="sign-in-error"><CircleAlert size={17} aria-hidden="true" /> <span>GitHub sign-in did not complete. Try again.</span></p>}
                 <input type="hidden" name="next" value={next} />
                 <button className="site-button site-button-ink" type="submit"><Github size={19} aria-hidden="true" /> Continue with GitHub</button>
               </form>

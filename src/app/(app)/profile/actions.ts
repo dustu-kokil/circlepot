@@ -4,34 +4,45 @@ import { randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import type { Feedback } from "@/lib/action-feedback";
 import { authClient, requirePageUser } from "@/server/auth/session";
 import { database } from "@/server/db/runtime";
 import { profiles } from "@/server/db/schema";
 
-export async function saveReminders(form: FormData) {
+export async function saveReminders(form: FormData): Promise<Feedback> {
   const userId = await requirePageUser("/profile");
   const emailReminders = { due: form.get("due") === "on", approval: form.get("approval") === "on", payout: form.get("payout") === "on" };
-  await database().insert(profiles).values({ userId, createdAt: new Date(), emailReminders }).onConflictDoUpdate({
-    target: profiles.userId, set: { emailReminders },
-  });
+  try {
+    await database().insert(profiles).values({ userId, createdAt: new Date(), emailReminders }).onConflictDoUpdate({
+      target: profiles.userId, set: { emailReminders },
+    });
+  } catch {
+    return { tone: "error", title: "Preferences could not be saved", detail: "Try saving your email preferences again." };
+  }
   revalidatePath("/profile");
-  redirect("/profile?tab=notifications&saved=1");
+  return { tone: "success", title: "Preferences saved" };
 }
 
-export async function changePassport(form: FormData) {
+export async function changePassport(form: FormData): Promise<Feedback> {
   const userId = await requirePageUser("/profile");
   const passportSlug = form.get("share") === "on" ? randomBytes(24).toString("hex") : null;
-  await database().insert(profiles).values({ userId, createdAt: new Date(), passportSlug }).onConflictDoUpdate({
-    target: profiles.userId, set: { passportSlug: passportSlug ? sql`coalesce(${profiles.passportSlug}, ${passportSlug})` : null },
-  });
+  try {
+    await database().insert(profiles).values({ userId, createdAt: new Date(), passportSlug }).onConflictDoUpdate({
+      target: profiles.userId, set: { passportSlug: passportSlug ? sql`coalesce(${profiles.passportSlug}, ${passportSlug})` : null },
+    });
+  } catch {
+    return { tone: "error", title: "Passport sharing could not be updated", detail: "Try changing sharing again." };
+  }
   revalidatePath("/profile");
-  redirect("/profile?tab=passport");
+  return { tone: "success", title: passportSlug ? "Passport link ready" : "Passport sharing disabled" };
 }
 
-export async function signOutAllDevices() {
+export async function signOutAllDevices(): Promise<Feedback> {
   await requirePageUser("/profile");
   const client = await authClient();
-  const result = await client?.auth.signOut({ scope: "global" });
-  if (!result || result.error) redirect("/profile?tab=security&error=1");
-  redirect("/sign-in");
+  const result = await client?.auth.signOut({ scope: "global" }).catch(() => null);
+  if (!result || result.error) {
+    return { tone: "error", title: "Could not sign out all devices", detail: "Try again in a moment." };
+  }
+  redirect("/sign-in?auth=signed-out-all");
 }

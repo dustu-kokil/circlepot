@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { FeedbackOnMount } from "@/components/action-feedback";
 import { CircleJoinForm } from "@/components/circle-forms";
 import { formatUsdc } from "@/lib/stellar-amount";
 import { invitePath } from "@/server/auth/return-path";
@@ -29,6 +30,7 @@ export default async function JoinCirclePage({ params, searchParams }: {
   if (!circle) {
     return (
       <section className="standalone-heading">
+        <FeedbackOnMount tone="error" title="Invitation unavailable" detail="Ask the organizer for a current invitation." />
         <h1>Invitation unavailable</h1>
         <p>Ask the organizer for a current invitation.</p>
       </section>
