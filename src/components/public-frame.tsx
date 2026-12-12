@@ -1,6 +1,7 @@
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { ThemeSelect } from "@/components/theme-select";
 import { AppBrand } from "@/components/app-brand";
 
 export function PublicFrame({ children }: { children: ReactNode }) {
@@ -14,7 +15,7 @@ export function PublicFrame({ children }: { children: ReactNode }) {
           <Link href="/guide">How it works</Link>
           <Link href="/security">Security</Link>
         </nav>
-        <Link className="site-button site-button-ink site-header-action" href="/circles">Open workspace <ArrowUpRight size={16} /></Link>
+        <div className="site-header-tools"><ThemeSelect /><Link className="site-button site-button-ink site-header-action" href="/circles">Open workspace <ArrowUpRight size={16} /></Link></div>
       </header>
       <main id="main-content" className="site-boundary">{children}</main>
       <footer className="site-footer site-boundary">

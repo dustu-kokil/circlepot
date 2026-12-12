@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
 import { authConfig, authCookieOptions } from "@/server/auth/config";
+import { signInPath } from "@/server/auth/return-path";
 
 export async function proxy(request: NextRequest) {
   const config = authConfig();
@@ -18,8 +19,15 @@ export async function proxy(request: NextRequest) {
       },
     },
   });
-  await client.auth.getClaims();
+  const { data } = await client.auth.getClaims();
+  const { pathname, search } = request.nextUrl;
+  if (!data?.claims.sub && !pathname.startsWith("/api/") && pathname !== "/sign-in") {
+    const signIn = NextResponse.redirect(new URL(signInPath(pathname + search), request.url));
+    for (const cookie of response.cookies.getAll()) signIn.cookies.set(cookie);
+    signIn.headers.set("Cache-Control", "private, no-store");
+    return signIn;
+  }
   return response;
 }
 
-export const config = { matcher: ["/circles/:path*", "/api/circles/:path*", "/api/intents/:path*", "/sign-in"] };
+export const config = { matcher: ["/circles/:path*", "/approvals", "/activity", "/explore", "/profile", "/api/activity/:path*", "/api/circles/:path*", "/api/intents/:path*", "/sign-in"] };

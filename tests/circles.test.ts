@@ -36,6 +36,9 @@ test("validates thresholds, amount precision, supported timezone and fixture des
 test("preserves valid invitations through sign-in and constrains callback destinations", () => {
   const path = `/circles/${randomUUID()}/join?invite=${"a".repeat(64)}`;
   assert.equal(workspaceReturnPath(path), path);
+  for (const route of ["/approvals", "/activity", "/explore", "/profile"]) {
+    assert.equal(workspaceReturnPath(route), route);
+  }
   assert.equal(workspaceReturnPath(`${path}&unused=other`), path);
   for (const invalid of ["//example.com/", "https://example.com", "/circles/../status", "/circles\\@evil.example", "/circles/example/join"]) {
     assert.equal(workspaceReturnPath(invalid), "/circles");

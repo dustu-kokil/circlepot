@@ -12,6 +12,8 @@ export function openDatabase(url = process.env.DATABASE_URL) {
   return { db: drizzle(connection, { schema }), close: () => connection.end() };
 }
 
+export type RuntimeDatabase = ReturnType<typeof openDatabase>["db"];
+
 let runtime: ReturnType<typeof openDatabase> | undefined;
 
 export function database() {

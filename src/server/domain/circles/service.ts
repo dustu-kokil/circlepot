@@ -104,6 +104,7 @@ export class CircleService {
     return {
       ...circleTerms(access.circle),
       auditSlug: access.circle.auditSlug,
+      auditListed: access.circle.auditListed,
       isOrganizer,
       members: people.map(({ slot, userId: memberId, lockedAt }) => ({
         slot, isYou: memberId === userId, isOrganizer: memberId === access.circle.organizerId,

@@ -1,6 +1,8 @@
 import { ArrowUpRight, Check, Calendar, ListChecks, ShieldCheck, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { PayoutVoteActions } from "@/components/payout-vote-actions";
+import { updateAuditListing } from "../actions";
 import { CircleOrganizerActions } from "@/components/circle-forms";
 import { ContributionPanel } from "@/components/contribution-panel";
 import { formatUsdc } from "@/lib/stellar-amount";
@@ -70,11 +72,13 @@ export default async function CirclePage({ params }: { params: Promise<{ id: str
           <section className="card" aria-labelledby="settlement-title">
             <div className="section-heading"><span className="tile-icon"><ShieldCheck size={19} /></span><h2 id="settlement-title">Settlement pending</h2></div>
             <p className="workspace-description">The round is funded with test USDC. Settlement will be available after the sandbox payout route and custody signer are verified.</p>
-            <Link className="site-text-link" href="/status">View integration status <ArrowUpRight size={15} /></Link>
+            <p className="workspace-description">{circle.payout ? (circle.payout.approvals + " of " + circle.payout.threshold + " member approvals recorded.") : "The rehearsal proposal is being prepared."}</p>
+            {circle.payout?.status === "AWAITING_APPROVAL" && !circle.payout.ownVote && <PayoutVoteActions intentId={circle.payout.id} revision={circle.payout.revision} />}
+            <Link className="site-text-link" href="/proof?tab=status">View integration status <ArrowUpRight size={15} /></Link>
           </section>
         )}
         <section className="card" aria-labelledby="circle-members-title">
-          <div className="section-heading"><span className="tile-icon"><Users size={19} /></span><div><h2 id="circle-members-title">Members</h2><p>{circle.members.length} of {circle.memberCount} joined · Listed in payout order</p></div></div>
+          <div className="section-heading"><span className="tile-icon"><Users size={19} /></span><div><h2 id="circle-members-title">Members</h2><p>{circle.members.length} of {circle.memberCount} joined Â· Listed in payout order</p></div></div>
           <ol className="member-list">
             {Array.from({ length: circle.memberCount }, (_, index) => {
               const slot = index + 1;
@@ -91,6 +95,14 @@ export default async function CirclePage({ params }: { params: Promise<{ id: str
             })}
           </ol>
         </section>
+        {circle.isOrganizer && <section className="card workspace-profile workspace-stack" aria-labelledby="circle-settings-title">
+          <h2 id="circle-settings-title">Circle settings</h2>
+          <form action={updateAuditListing.bind(null, id)}>
+            <label><input type="checkbox" name="listed" defaultChecked={circle.auditListed} /> Make audit page public</label>
+            <p>List the circle’s name and its Testnet activity in Explore. An existing audit link can still be shared separately.</p>
+            <button type="submit" className="site-button site-button-outline">Save visibility</button>
+          </form>
+        </section>}
         <section className="card" aria-labelledby="circle-activity-title">
           <div className="section-heading"><span className="tile-icon"><ListChecks size={19} /></span><h2 id="circle-activity-title">Recent activity</h2></div>
           <ul className="event-list">

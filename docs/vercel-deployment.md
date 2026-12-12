@@ -35,7 +35,7 @@ node --env-file=.env.release.local scripts/migrate.ts
 node --env-file=.env.release.local scripts/workspace-check.ts --after-migrate
 ```
 
-The migration check confirms both connections can reach the release schema and that GitHub is enabled. In Supabase Table Editor, select `circlepot` to inspect the tables.
+Apply `0005_workspace_preferences` before deploying the expanded dashboard. Existing circles stay off Explore by default. The migration also adds saved email preferences and optional passport sharing. The migration check confirms both connections can reach the release schema and that GitHub is enabled. In Supabase Table Editor, select `circlepot` to inspect the tables.
 
 Create the application login with a migration account after applying the migrations. In `psql`, set the password interactively using `\password circlepot_runtime`.
 
