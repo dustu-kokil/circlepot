@@ -55,24 +55,39 @@ async function createPage(width = 1440, scheme: "light" | "dark" = "light") {
 }
 
 async function checkTheme(page: Page) {
-  const appearance = page.getByRole("combobox", { name: "Appearance" });
+  const appearance = page.locator(".appearance-trigger");
+  const preference = (name: string) => page.getByRole("radio", { name, exact: true });
   await open(page, "/");
   const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const light = await background();
-  assert.equal(await appearance.inputValue(), "system");
+  assert.equal(await appearance.getAttribute("aria-label"), "Appearance: System default");
   await page.emulateMedia({ colorScheme: "dark" });
   const dark = await background();
   assert.notEqual(dark, light);
-  await appearance.selectOption("light");
+  await appearance.click();
+  assert.ok(await preference("System default").isChecked());
+  await preference("Light").check();
   await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
+  await preference("Light").press("Escape");
+  await preference("Light").waitFor({ state: "hidden" });
+  assert.ok(await appearance.evaluate((summary) => document.activeElement === summary));
   await open(page, "/sign-in");
-  assert.equal(await appearance.inputValue(), "light");
+  await page.setViewportSize({ width: 320, height: 770 });
+  assert.equal(await appearance.getAttribute("aria-label"), "Appearance: Light");
   assert.equal(await background(), light);
-  await appearance.selectOption("dark");
+  await appearance.click();
+  const panel = await page.locator(".appearance-panel").boundingBox();
+  assert.ok(panel && panel.x >= 0 && panel.x + panel.width <= 320, `The sign-in appearance menu fits at 320px (${JSON.stringify(panel)}).`);
+  await preference("Light").focus();
+  await page.keyboard.press("ArrowDown");
+  assert.ok(await preference("Dark").isChecked());
   await page.emulateMedia({ colorScheme: "light" });
   assert.equal(await background(), dark);
-  await appearance.selectOption("system");
+  await preference("System default").check();
   assert.equal(await background(), light);
+  await page.mouse.click(8, 8);
+  await preference("System default").waitFor({ state: "hidden" });
+  await page.setViewportSize({ width: 1440, height: 900 });
 }
 
 async function createCircle(page: Page, name: string) {
@@ -284,6 +299,14 @@ try {
     await third.getByRole("navigation", { name: "Mobile workspace" }).locator('[aria-current="page"]').waitFor();
     assert.equal(await third.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   }
+  await third.locator(".appearance-trigger").click();
+  const menu = await third.locator(".appearance-panel").boundingBox();
+  assert.ok(menu && menu.x >= 0 && menu.x + menu.width <= 390, `The dashboard appearance menu fits at 390px (${JSON.stringify(menu)}).`);
+  await third.getByRole("radio", { name: "Light", exact: true }).check();
+  await third.locator('summary[aria-label="Account menu"]').click();
+  await third.getByRole("radio", { name: "Light", exact: true }).waitFor({ state: "hidden" });
+  await third.reload();
+  assert.equal(await third.locator(".appearance-trigger").getAttribute("aria-label"), "Appearance: Light");
 
   await open(admin, "/profile?tab=security");
   auth.failLogout(true);
