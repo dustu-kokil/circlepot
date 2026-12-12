@@ -1,84 +1,192 @@
-# CirclePot
+﻿<p align="center">
+  <img src="assets/circlepot-pixel-mark.png" alt="CirclePot logo showing three members around a shared pot" width="120">
+</p>
 
-CirclePot is a testnet prototype for rotating savings circles. Members contribute test USDC on Stellar, approve the scheduled payout, and follow its progress through a public audit trail. The project targets the Build Your Bridge 2026 Stellar Payments track.
+<h1 align="center">CirclePot</h1>
 
-## Start here
+<p align="center"><strong>Save together. Take your turn.</strong></p>
 
-| Document | What it owns |
-| --- | --- |
-| [Implementation plan](docs/implementation-plan.md) | The 10–20 December build schedule, first tasks, milestones, and release gates |
-| [Product requirements](docs/product.md) | MVP scope, member journeys, screens, and acceptance criteria |
-| [Stack decisions and research](docs/stack-decisions.md) | Selected stack, free-tier limits, alternatives, and primary sources |
-| [System architecture](docs/architecture.md) | Runtime, module boundaries, payout sequencing, recovery, and security |
-| [Data model and API](docs/data-and-api.md) | Data ownership, state transitions, routes, and implementation contracts |
-| [Integration runbook](docs/integrations.md) | Stellar, Fystack, and Gaian setup, probes, and fallbacks |
-| [Verification and demo](docs/verification-and-demo.md) | Test cases, demo walkthrough, and submission checklist |
+<p align="center">
+  <img src="https://img.shields.io/badge/Next.js-111827?style=flat-square&logo=nextdotjs&logoColor=white" alt="Next.js">
+  <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript">
+  <img src="https://img.shields.io/badge/Supabase-176747?style=flat-square&logo=supabase&logoColor=white" alt="Supabase">
+  <img src="https://img.shields.io/badge/PostgreSQL-315A80?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
+  <img src="https://img.shields.io/badge/Stellar-Testnet-243B24?style=flat-square&logo=stellar&logoColor=white" alt="Stellar Testnet">
+  <img src="https://img.shields.io/badge/Soroban-Rust-8C481F?style=flat-square&logo=rust&logoColor=white" alt="Soroban and Rust">
+</p>
 
-## Run the local prototype
+<p align="center">
+  <a href="#product-screenshots">See the product</a> ·
+  <a href="#verify-the-soroban-contract">Verify on Stellar</a> ·
+  <a href="#run-locally">Run locally</a>
+</p>
 
-With Node.js 24 installed, run these commands from the repository root.
+## The problem CirclePot solves
 
-```powershell
-npm.cmd ci
-npm.cmd run dev
-```
+A rotating savings circle pools a fixed contribution from every member each round. One member receives the pot, and the turn passes through the group. When a group tracks its rules, transfers, and approvals across chats and spreadsheets, members have to reconcile different records to know who paid and which payout they agreed to.
 
-Open [localhost on port 3000](http://127.0.0.1:3000) for the landing page. The workspace at `/circles` uses Supabase and GitHub sign-in. `/guide` walks an organizer and members through the first round, and `/security` explains how the current Testnet flows handle access, approvals, and payments. The site uses Geist, Geist Mono, and Instrument Serif, the fonts in the [Tallie dashboard reference](https://registry.watermelon.sh/dashboard/tallie-dashboard).
+CirclePot gives a group one workspace to set terms, invite members, and track contributions. Each member gets an amount and memo for a Stellar Testnet USDC transfer. CirclePot reconciles confirmed payments, records the group’s payout rehearsal votes, and gives members a shareable audit link.
 
-## Run the Phase 2 workspace
+**Current scope.** The workspace uses test USDC and rehearses payouts. A separate Soroban demonstration records wallet-signed quorum on Testnet. Fiat settlement is disabled.
 
-1. Create a Supabase development project and follow the [GitHub sign-in setup](docs/integrations.md#enable-github-sign-in-in-supabase). GitHub redirects to the Supabase provider callback. Supabase redirects back to the app callback, which must be in the project's redirect allowlist.
-2. Copy `.env.example` to `.env.local`. Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and both database URLs from the same project. Use transaction pooling for `DATABASE_URL` and a direct or session-mode connection for `DATABASE_MIGRATION_URL`. Set `APP_BASE_URL` to the exact origin you will open. [Supabase database connections](https://supabase.com/docs/guides/database/connecting-to-postgres)
-3. Run `npm.cmd run db:migrate`, then `npm.cmd run workspace:check -- --after-migrate`. Once database and OAuth checks pass, run `npm.cmd run dev`, open [My circles](http://127.0.0.1:3000/circles), and sign in. Create a circle, copy the invite, and join with other GitHub accounts in separate browser sessions.
-4. As the organizer, start once all slots are filled. The terms and confirmed demo destinations lock, and Postgres queues a wallet setup job for Phase 3.
+## What sets CirclePot apart
 
-The organizer takes the first payout slot and invitees take the remaining slots in join order. The workspace uses a fictional Vietnam destination while provider validation is pending.
+Digital savings circles are an established category. Money Fellows, for example, offers online circles with selectable payout slots and payment methods. CirclePot focuses on verifiable contributions and approval evidence for groups that organize their own circles. [Money Fellows product walkthrough](https://moneyfellows.com/en-us/how-it-works)
+
+- **Payments matched to member slots.** CirclePot checks the confirmed asset, issuer, destination, amount, and round memo before crediting a contribution.
+- **Shared payout decisions.** The workspace requires a member majority for the rehearsal. On Testnet, the Soroban demonstration shows two distinct member wallets approving the same round terms.
+- **An audit link anyone can open.** A circle can share confirmed transaction references and round milestones while invitations and member records stay inside the workspace.
+
+## Product screenshots
+
+**Landing page**
+
+![CirclePot landing page with the rotating savings circle illustration and workspace entry point](assets/screenshots/circlepot-landing.png)
+
+<details>
+<summary>See the Testnet proof and mobile sign-in</summary>
+
+**On-chain approval proof**
+
+![CirclePot contract proof showing two approvals, the transaction trail, and contract details](assets/screenshots/circlepot-contract-proof.png)
+
+**Mobile sign-in**
+
+<img src="assets/screenshots/circlepot-mobile-sign-in.png" alt="CirclePot mobile sign-in with GitHub sign-in and animation tabs" width="280">
+
+</details>
 
 ## Verify the Soroban contract
 
-The smart contract lives in [contracts/circle-registry/src/lib.rs](contracts/circle-registry/src/lib.rs). It records circle membership, immutable round hashes, and wallet-authorized votes. The `/proof` page reads the deployed contract from Stellar Testnet and links to the recorded deployment, proposal, and vote transactions. The proof uses a dedicated demonstration circle with three disposable wallets.
+`CircleRegistry` records registered wallets, a fixed terms hash per round, and wallet-authorized votes. On **Stellar Testnet**, two of the three wallets registered for demonstration round 1 approved the same terms.
 
-Install Stellar CLI and Rust 1.94.0. From the repository root, use these commands to test and build the current source, then verify the published Testnet deployment. The manifest records the original Git revision and WASM digest. Check out that revision in a separate worktree to reproduce the deployed binary byte for byte. The same npm scripts work with `npm` on macOS or Linux. [Exact source revision](https://github.com/dustu-kokil/circlepot/tree/c1a859fc5b7638cf7bb96e6c937e456c7439bff6/contracts/circle-registry) · [Proof manifest](contracts/circle-registry/testnet-proof.json)
+| Evidence | Stellar Testnet explorer |
+| --- | --- |
+| Contract address | [`CBEE5O5ECAMTFYRRBRPFFRT5ISYY63W4ZZT6DAYXIU47TNO6HLZDWBDH`][contract] |
+| Contract deployment | [`4cc48711bf0b2c738454c2edcfd8eb77e01ce69fae8472e68cd201d4337ffc1f`][deployment] |
+| Round 1 proposal | [`585066eb3671bea62aa3721ac4265462ed522b35f963c9fd0bd63c547dfc5830`][proposal] |
+| First wallet approval | [`89d2c76f6cc5160b0dbba7584da70dd3c1fa72f0d5f0fb0301cc88e7a796d26e`][first-vote] |
+| Second wallet approval, reaching quorum | [`3726c0a3ebb7fc48b0225978be4d059d14276f2d2bf185d61031c185ab0ad084`][second-vote] |
 
-```powershell
+| Verification input | Full value |
+| --- | --- |
+| Demonstration circle ID | `a2a2cd6df8aeee331a0cea00c12799645c88eac5b9e0196c923db72e90f0d30d` |
+| Terms SHA-256 | `c0f28f78852ddd1b877b118e62a4eb5563574bae6db5bd33150428b313502b89` |
+| Deployed WASM SHA-256 | `27a9daa603cf6fd2ca0b52ecf9a0df03e513e5e7ca087f95daa7390cfccc40b4` |
+| Deployed source commit | [`c1a859fc5b7638cf7bb96e6c937e456c7439bff6`][deployed-source] |
+
+Open `/proof` in the app to read the latest contract state. Review the [contract source](contracts/circle-registry/src/lib.rs) and [proof manifest](contracts/circle-registry/testnet-proof.json) for the registered wallets and source hashes.
+
+With Stellar CLI and Rust 1.94.0 installed, run the commands below from the repository root. The verifier checks the archived source hashes, the fetched WASM, and the quorum on Testnet. To rebuild the deployed WASM byte for byte, run the build from a separate checkout of the recorded source commit.
+
+```bash
 rustup toolchain install 1.94.0 --profile minimal --target wasm32v1-none
-$env:RUSTUP_TOOLCHAIN = '1.94.0'
-npm.cmd run soroban:test
-npm.cmd run soroban:build
-npm.cmd run soroban:verify
+cargo +1.94.0 test --locked --manifest-path contracts/circle-registry/Cargo.toml
+cargo +1.94.0 build --locked --release --target wasm32v1-none --manifest-path contracts/circle-registry/Cargo.toml
+npm run soroban:verify
 ```
 
-Verification checks the recorded source hashes and compares the fetched WASM against the manifest. It also compares a local WASM built from the exact recorded source when available. It reads the current membership, threshold, and approved terms directly from Testnet RPC. `SOROBAN_RPC_URL` can point to another Stellar Testnet RPC. Verification uses public data.
+[contract]: https://stellar.expert/explorer/testnet/contract/CBEE5O5ECAMTFYRRBRPFFRT5ISYY63W4ZZT6DAYXIU47TNO6HLZDWBDH
+[deployment]: https://stellar.expert/explorer/testnet/tx/4cc48711bf0b2c738454c2edcfd8eb77e01ce69fae8472e68cd201d4337ffc1f
+[proposal]: https://stellar.expert/explorer/testnet/tx/585066eb3671bea62aa3721ac4265462ed522b35f963c9fd0bd63c547dfc5830
+[first-vote]: https://stellar.expert/explorer/testnet/tx/89d2c76f6cc5160b0dbba7584da70dd3c1fa72f0d5f0fb0301cc88e7a796d26e
+[second-vote]: https://stellar.expert/explorer/testnet/tx/3726c0a3ebb7fc48b0225978be4d059d14276f2d2bf185d61031c185ab0ad084
+[deployed-source]: https://github.com/dustu-kokil/circlepot/tree/c1a859fc5b7638cf7bb96e6c937e456c7439bff6/contracts/circle-registry
 
-## Verify Phase 3 testnet contributions
+## System architecture
 
-1. Configure the Phase 2 workspace and run `npm.cmd run db:migrate` to apply the wallet, round, and ledger migration.
-2. Run `npm.cmd run testnet:probe` to check Stellar Testnet Horizon. Create a circle, fill its member slots, and have the organizer start it.
-3. An operator prepares a dedicated Stellar Testnet custody wallet, adds test XLM and an authorized USDC trustline, and registers its public address. Use a Fystack sandbox or private reference wallet once verified. [Testnet wallet runbook](docs/integrations.md#phase-3-wallet-and-contribution-setup)
-4. Run `npm.cmd run testnet:tick`. Once the wallet passes Horizon verification, members can see the address, exact test USDC amount, and their individual text memo. Run another tick when the contribution polling job is due. The regular scheduler calls the same runner.
+```mermaid
+flowchart TB
+    Member["Organizer or member"] --> Workspace["Private workspace and API"]
+    Visitor["Public visitor"] --> Pages["Audit, status, and proof pages"]
 
-The operator command accepts a public address and an external wallet reference. Hosted Fystack wallet creation and signing require a separate sandbox probe.
+    subgraph App["CirclePot on Next.js"]
+        Workspace
+        Pages
+        Worker["Testnet reconciliation worker"]
+    end
 
-## Check sandbox settlement readiness
+    Workspace --> Auth["Supabase Auth with GitHub OAuth"]
+    Workspace --> DB[("Supabase Postgres<br/>Circles, votes, ledger, and jobs")]
+    Pages -->|Audit and status reads| DB
+    Cron["Supabase Cron"] -->|Authenticated job tick| Worker
+    Worker -->|Read confirmed transfers| Horizon["Stellar Testnet Horizon"]
+    Worker -->|Reconcile payments and record status| DB
 
-Funded rounds show their settlement status in the workspace. The separate `/proof` page presents the deployed contract and wallet-signed approvals for the demonstration circle.
+    Pages -->|Read approval proof| RPC["Stellar Testnet RPC"]
+    RPC --> Registry["Soroban CircleRegistry"]
+    Wallets["Demonstration wallets"] -->|Sign votes| Registry
+```
 
-Run `npm.cmd run payout:check` to verify Gaian's sample sandbox QR and the configured user's Vietnam approval. After both checks pass, use the [Phase 4 diagnostics](docs/integrations.md#phase-4-payout-rehearsal-and-diagnostics) to test a sandbox quote and validate Stellar XDR before a future signing integration.
+[Architecture details](docs/architecture.md) · [Data model and API](docs/data-and-api.md)
 
-## Deploy the release candidate
+## User workflow
 
-Follow the [Vercel deployment guide](docs/vercel-deployment.md) for production environment variables, Supabase and GitHub OAuth callbacks, migrations, the scheduled Testnet tick, and the post-deploy smoke check.
+```mermaid
+flowchart TD
+    SignIn["Sign in with GitHub"] --> Create["Organizer creates a circle and shares an invite"]
+    Create --> Join["Members review the terms and join"]
+    Join --> Start["Organizer starts the full circle and locks the terms"]
+    Start --> Wallet["Operator attaches a Testnet wallet and a check opens the round"]
+    Wallet --> Pay["Members send test USDC with their round memos"]
+    Pay --> Check{"Transfer matches the round and member slot?"}
+    Check -->|Yes| Credit["Credit the contribution and publish its audit reference"]
+    Check -->|No| Review["Organizer reviews the unmatched payment"]
+    Credit --> Funded{"Every slot funded?"}
+    Funded -->|No| Pay
+    Funded -->|Yes| Vote["Members vote on the payout rehearsal"]
+    Vote --> Result["Workspace records the outcome and shows settlement status"]
+```
 
-The status page and `/api/status` show the last 24 hourly slots for Horizon and scheduled ticks. A recorded failure marks its entire hour, and gray slots mean no check was recorded. Use the latest state on the service card to check whether the service has recovered.
+The app walkthrough is available at `/guide`. The Testnet proof at `/proof` shows the separate wallet-signed demonstration. [Product requirements](docs/product.md) · [Verification and demo](docs/verification-and-demo.md)
 
-Run `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test`, and `npm.cmd run build` to verify changes.
+## Tech stack and why we chose it
 
-GitHub runs three independent checks on pull requests, merge groups, and `main`. In a fresh local checkout, run `npx --no-install next typegen` before type checking.
-
-| Check | What it verifies |
+| Technology | Role in CirclePot |
 | --- | --- |
-| Web lint and type check | ESLint and TypeScript with generated Next.js route types |
-| Web tests and production build | The Node test suite and a production Next.js build |
-| Soroban tests and WASM build | The locked Rust test suite and the release WASM build |
+| **Next.js, React, and TypeScript** | Keep the public site, member screens, and server API in one app. Types help keep request and response shapes consistent. |
+| **Tailwind CSS** | Supports responsive layouts across the landing page, private workspace, and mobile walkthrough. |
+| **Supabase Auth and GitHub OAuth** | Provide account sign-in and session management for invited members. |
+| **PostgreSQL and Drizzle ORM** | Keep circles, contributions, votes, and jobs durable. Relational constraints and transactions protect member slots and state transitions. |
+| **Supabase Cron** | Runs the worker on a schedule so contribution checks can resume independently of browser sessions. |
+| **Stellar Testnet, Horizon, and the Stellar SDK** | Support test USDC transfers, confirmed transaction reconciliation, and inspection of transaction envelopes. |
+| **Soroban and Rust** | Enforce registered-wallet voting, fixed proposal terms, and quorum in the deployed approval demonstration. |
+| **Vercel and GitHub Actions** | Provide preview builds and automated checks for the app, Rust tests, and release WASM. |
+| **Gaian and Fystack** | Gaian supports sandbox VietQR diagnostics. Fystack is being evaluated for Stellar custody signing. |
 
-Use these job names when configuring required checks in GitHub. If a ruleset still requires the previous `verify` job, replace it after the three checks appear. Deployments follow the host configuration in the [release runbook](#deploy-the-release-candidate). [GitHub required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)
+[Stack decisions](docs/stack-decisions.md) · [Integration runbook](docs/integrations.md)
+
+### Run locally
+
+Install Node.js 24, then install dependencies and start the public site.
+
+```bash
+npm ci
+npm run dev
+```
+
+Open [CirclePot on port 3000](http://127.0.0.1:3000). For the member workspace, copy [`.env.example`](.env.example) to `.env.local`, configure your Supabase project and GitHub OAuth, then apply the migrations and check the connection.
+
+```bash
+npm run db:migrate
+npm run workspace:check -- --after-migrate
+```
+
+[GitHub sign-in setup](docs/integrations.md#enable-github-sign-in-in-supabase) · [Testnet wallet setup](docs/integrations.md#phase-3-wallet-and-contribution-setup)
+
+### Deploy the release candidate
+
+The deployment guide covers Vercel environment variables, the restricted application database login, OAuth callbacks, scheduled jobs, and the release smoke check. GitHub Actions runs web lint and type checks, web tests and a production build, and Soroban tests and a WASM build. [Vercel deployment guide](docs/vercel-deployment.md) · [Implementation plan](docs/implementation-plan.md)
+
+## Security
+
+- **Workspace access.** GitHub sign-in establishes the member’s identity. Server-side role and membership checks protect circle actions. Invites expire, and the database stores token hashes.
+- **Database and sessions.** The hosted setup uses a dedicated runtime role in a private Postgres schema. Remote database connections verify the TLS certificate and hostname. Authentication routes use private, non-cacheable responses and HTTP-only session cookies.
+- **Payment and approval integrity.** Reconciliation credits matching confirmed Testnet transfers once. The Soroban demo checks voter authorization and membership and rejects duplicate votes and votes for changed terms.
+- **Public evidence and settlement.** An audit link exposes confirmed transaction references and selected milestones. Workspace payouts remain rehearsals while the Gaian and custody signing integrations are being verified.
+
+[Security architecture](docs/architecture.md) · [Release verification](docs/verification-and-demo.md)
+
+## Thank you
+
+Thanks to the builders, testers, and reviewers who help make a savings circle easier to run and its records easier to verify. To review CirclePot, start with the walkthrough and follow the Testnet receipts from deployment through the second wallet approval.
