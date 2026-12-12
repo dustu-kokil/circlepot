@@ -5,8 +5,7 @@ import { formatUsdc } from "@/lib/stellar-amount";
 import { invitePath } from "@/server/auth/return-path";
 import { requirePageUser } from "@/server/auth/session";
 import { circleService } from "@/server/db/circles";
-import { database } from "@/server/db/runtime";
-import { linkedWallet } from "@/server/domain/workspace/wallet";
+import { getLinkedWallet } from "@/server/db/workspace";
 import { CircleFailure, circleIdSchema, inviteTokenSchema } from "@/server/domain/circles/rules";
 
 export default async function JoinCirclePage({ params, searchParams }: {
@@ -49,7 +48,7 @@ export default async function JoinCirclePage({ params, searchParams }: {
           <div><dt>Grace period</dt><dd>{circle.graceDays} days</dd></div>
           <div><dt>Time zone</dt><dd>{circle.timeZone}</dd></div>
         </dl>
-        <CircleJoinForm circleId={id} token={token.data} address={await linkedWallet(database(), userId)} />
+        <CircleJoinForm circleId={id} token={token.data} address={await getLinkedWallet(userId)} />
       </div>
     </>
   );

@@ -6,8 +6,9 @@ import { contributionView } from "../contributions/ledger.ts";
 import { castPayoutVote, payoutRehearsalView } from "../payouts/rehearsal.ts";
 import type { PayoutVoteInput } from "../payouts/rules.ts";
 import { CircleFailure, demoDestination, type CreateCircleInput, type JoinCircleInput } from "./rules.ts";
+import { linkedWallet } from "../workspace/wallet.ts";
 
-const { profiles, circles, members, invitations, events, jobs } = schema;
+const { circles, members, invitations, events, jobs } = schema;
 type Database = PgDatabase<PgQueryResultHKT, typeof schema>;
 type Transaction = Pick<Database, "insert" | "select">;
 type Circle = typeof circles.$inferSelect;
@@ -55,9 +56,9 @@ function missingInvite() {
 }
 
 async function requireLinkedWallet(tx: Transaction, userId: string) {
-  const [profile] = await tx.select({ address: profiles.testnetAddress }).from(profiles).where(eq(profiles.userId, userId));
-  if (!profile?.address) throw new CircleFailure("WALLET_REQUIRED", "Verify your Stellar Testnet wallet first.");
-  return profile.address;
+  const address = await linkedWallet(tx, userId);
+  if (!address) throw new CircleFailure("WALLET_REQUIRED", "Verify your Stellar Testnet wallet first.");
+  return address;
 }
 
 export class CircleService {

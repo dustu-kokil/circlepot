@@ -30,8 +30,8 @@ async function expectAlert(page: Page, title: string, tone: "success" | "error",
   const bounds = await card.boundingBox();
   const viewport = page.viewportSize();
   assert.ok(bounds && viewport);
-  assert.ok(Math.abs(bounds.y + bounds.height / 2 - viewport.height / 2) < 2, "Alert is vertically centered");
-  assert.ok(Math.abs(bounds.x + bounds.width / 2 - viewport.width / 2) < 2, "Alert is horizontally centered");
+  assert.ok(Math.abs(bounds.y - 16) < 2, "Alert is aligned to the top");
+  assert.ok(Math.abs(bounds.x + bounds.width - (viewport.width - 16)) < 2, "Alert is aligned to the right");
   if (dismiss) await card.getByRole("button", { name: "Dismiss alert" }).click();
 }
 
@@ -122,6 +122,29 @@ async function verifyTestWallet(page: Page) {
   assert.equal(proof.status(), 200);
 }
 
+async function checkWalletBanner(page: Page) {
+  let releaseBalance: () => void = () => {};
+  const delayed = new Promise<void>((resolve) => { releaseBalance = resolve; });
+  await page.route("**/api/wallet/balance", async (route) => {
+    await delayed;
+    await route.fulfill({ json: { status: "ready", xlm: "10.50", usdc: "42.00" } });
+  });
+  try {
+    await page.goto(origin + "/circles", { waitUntil: "domcontentloaded" });
+    await page.getByRole("heading", { name: "My circles" }).waitFor();
+    const wallet = page.getByRole("region", { name: "Stellar Testnet wallet", exact: true });
+    await wallet.getByRole("heading", { name: "Wallet connected" }).waitFor();
+    await wallet.getByText("Checking balances…", { exact: true }).waitFor();
+    releaseBalance();
+    await wallet.getByText("42.00", { exact: true }).waitFor();
+    await wallet.getByText("10.50", { exact: true }).waitFor();
+    assert.match(await wallet.getByRole("link", { name: /View Stellar Testnet account/ }).getAttribute("href") ?? "", /\/explorer\/testnet\/account\/G[A-Z2-7]{55}$/);
+  } finally {
+    releaseBalance();
+    await page.unroute("**/api/wallet/balance");
+  }
+}
+
 async function authenticateWallet(page: Page, key: Keypair, mode: "sign-in" | "link") {
   const endpoint = origin + "/api/auth/stellar";
   const headers = { Origin: origin };
@@ -188,6 +211,7 @@ async function checkWalletLogin() {
   await oldAccount.getByRole("button", { name: "Continue with Varial" }).click();
   await expectAlert(oldAccount, "Wallet sign-in enabled", "success");
   assert.equal((await fixture.db.select().from(walletIdentities).where(eq(walletIdentities.address, wallet.publicKey())))[0].userId, people[3].id);
+  await fixture.db.update(profiles).set({ testnetAddress: null }).where(eq(profiles.userId, people[3].id));
   await oldAccount.context().close();
 
   const first = await createPage(390);
@@ -201,6 +225,7 @@ async function checkWalletLogin() {
   assert.equal(forbidden.status(), 403);
   await first.getByRole("button", { name: "Continue with Varial" }).click();
   await expectAlert(first, "Signed in to CirclePot", "success");
+  await first.getByRole("link", { name: "View Stellar Testnet account " + wallet.publicKey(), exact: true }).waitFor();
   await authenticateWallet(second, wallet, "sign-in");
   for (const page of [first, second]) assert.equal((await page.request.get(origin + "/api/activity/export")).status(), 200);
   await open(first, "/profile?tab=security");
@@ -279,14 +304,17 @@ try {
   assert.equal(protectedPage.status(), 307);
   assert.match(protectedPage.headers().location, /\/auth\?next=%2Fapprovals/);
   assert.equal((await observer.request.get(origin + "/api/activity/export")).status(), 401);
+  assert.equal((await observer.request.get(origin + "/api/wallet/balance")).status(), 401);
   await observer.getByRole("button", { name: "Continue with GitHub" }).click();
   await expectAlert(observer, "GitHub sign-in could not complete", "error");
   await signIn(admin, 0);
   await admin.getByRole("heading", { name: "No circles yet" }).waitFor();
+  await admin.getByRole("region", { name: "Stellar Testnet wallet", exact: true }).getByRole("link", { name: "Connect wallet", exact: true }).waitFor();
   await open(admin, "/circles/new");
   await admin.getByRole("button", { name: "Connect Stellar wallet" }).waitFor();
   assert.ok(await admin.getByRole("button", { name: "Create circle" }).isDisabled());
   await verifyTestWallet(admin);
+  await checkWalletBanner(admin);
   console.log("PASS OAuth redirect and callback, denied sign-in, protected routes, and appearance modes");
 
   const oldInvite = await createCircle(admin, "E2E savings circle");
@@ -470,8 +498,9 @@ try {
   await observer.getByRole("heading", { name: "System status." }).waitFor();
   await open(observer, "/walkthrough");
   await observer.getByRole("heading", { name: "Your first savings circle." }).waitFor();
-  for (const path of ["/circles", "/approvals", "/activity", "/explore", "/profile"]) {
+  for (const [path, title] of [["/circles", "My circles"], ["/approvals", "Approvals"], ["/activity", "Activity"], ["/explore", "Explore circles"], ["/profile", "Profile"]]) {
     await open(third, path);
+    await third.getByRole("heading", { name: title, level: 1, exact: true }).waitFor();
     await third.getByRole("navigation", { name: "Mobile workspace" }).locator('[aria-current="page"]').waitFor();
     assert.equal(await third.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   }

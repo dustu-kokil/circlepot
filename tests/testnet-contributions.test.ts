@@ -33,6 +33,28 @@ test("round deadlines use local calendar dates across month ends and daylight sa
   assert.equal(february.dueAt.toISOString(), "2026-02-28T10:00:00.000Z");
 });
 
+test("wallet balances use Testnet and recognize only the configured USDC issuer", async () => {
+  let network: string = Networks.TESTNET;
+  let funded = true;
+  const horizon = new HorizonTestnet("https://testnet.example", async (input) => {
+    const path = new URL(input.toString()).pathname;
+    if (path === "/") return Response.json({ network_passphrase: network, history_latest_ledger: 100, history_elder_ledger: 1 });
+    assert.equal(path, `/accounts/${address}`);
+    if (!funded) return new Response(null, { status: 404 });
+    return Response.json({ account_id: address, subentry_count: 2, num_sponsoring: 0, num_sponsored: 0, balances: [
+      { asset_type: "native", balance: "10.50" },
+      { asset_type: "credit_alphanum4", asset_code: "USDC", asset_issuer: Keypair.random().publicKey(), balance: "999" },
+      { asset_type: "credit_alphanum4", asset_code: "USDC", asset_issuer: issuer, balance: "42" },
+    ] });
+  });
+  assert.deepEqual(await horizon.accountBalances(address, issuer), { xlm: 105_000_000n, usdc: 420_000_000n });
+  assert.equal((await horizon.accountBalances(address, Keypair.random().publicKey()))?.usdc, null);
+  funded = false;
+  assert.equal(await horizon.accountBalances(address, issuer), null);
+  network = Networks.PUBLIC;
+  await assert.rejects(horizon.accountBalances(address, issuer), { code: "HORIZON_WRONG_NETWORK" });
+});
+
 test("Horizon adapter verifies testnet reserve and exact issuer and deduplicates memo lookups", async () => {
   let passphrase: string = Networks.PUBLIC;
   let xlm = "0.5000000";

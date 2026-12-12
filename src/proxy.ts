@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
-import { authConfig, authCookieOptions } from "@/server/auth/config";
+import { authConfig, authCookieOptions, hasAuthSessionCookies } from "@/server/auth/config";
 import { authPath, signInPath } from "@/server/auth/return-path";
 import { walletSessionCookie, walletTokenPattern } from "@/server/auth/wallet-session-cookie";
 
@@ -8,7 +8,11 @@ export async function proxy(request: NextRequest) {
   const config = authConfig();
   if (!config) return NextResponse.next();
   let response = NextResponse.next({ request });
-  const client = createServerClient(config.url, config.key, {
+  const { pathname, search } = request.nextUrl;
+  // Wallet sessions are validated by protected pages and APIs. Refresh OAuth only
+  // when its own cookie is present.
+  const walletCookie = walletTokenPattern.test(request.cookies.get(walletSessionCookie)?.value ?? "");
+  const client = hasAuthSessionCookies(config, request.cookies.getAll()) ? createServerClient(config.url, config.key, {
     cookieOptions: authCookieOptions(),
     cookies: {
       getAll: () => request.cookies.getAll(),
@@ -19,11 +23,8 @@ export async function proxy(request: NextRequest) {
         for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
       },
     },
-  });
-  const session = await client.auth.getClaims().catch(() => null);
-  const { pathname, search } = request.nextUrl;
-  // Protected pages and APIs resolve the wallet session against Postgres.
-  const walletCookie = walletTokenPattern.test(request.cookies.get(walletSessionCookie)?.value ?? "");
+  }) : null;
+  const session = await client?.auth.getClaims().catch(() => null);
   if (!session?.data?.claims.sub && !walletCookie && !pathname.startsWith("/api/") && pathname !== authPath) {
     const signIn = NextResponse.redirect(new URL(signInPath(pathname + search), request.url));
     for (const cookie of response.cookies.getAll()) signIn.cookies.set(cookie);

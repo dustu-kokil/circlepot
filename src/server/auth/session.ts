@@ -2,8 +2,8 @@ import { cache } from "react";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { circleIdSchema } from "../domain/circles/rules";
-import { authConfig, authCookieOptions, workspaceConfigured } from "./config";
+import { circleIdSchema } from "../../lib/circle-identifiers";
+import { authConfig, authCookieOptions, hasAuthSessionCookies, workspaceConfigured } from "./config";
 import { signInPath } from "./return-path";
 import { database } from "../db/runtime";
 import { findWalletSession, revokeWalletSessions } from "./wallet-auth";
@@ -30,12 +30,14 @@ export async function authClient() {
 
 export const currentIdentity = cache(async () => {
   if (!workspaceConfigured()) return null;
-  const token = (await cookies()).get(walletSessionCookie)?.value;
+  const store = await cookies();
+  const token = store.get(walletSessionCookie)?.value;
   if (token && walletTokenPattern.test(token)) {
     const userId = await findWalletSession(database(), token);
     if (userId) return { userId, method: "wallet" as const };
   }
-  const client = await authClient();
+  const config = authConfig();
+  const client = config && hasAuthSessionCookies(config, store.getAll()) ? await authClient() : null;
   if (!client) return null;
   const { data, error } = await client.auth.getClaims();
   if (error) return null;

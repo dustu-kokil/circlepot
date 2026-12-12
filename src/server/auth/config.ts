@@ -11,6 +11,11 @@ export function authConfig() {
   return target && key && isHttpOrigin(target) ? { url: target.origin, key } : null;
 }
 
+export function hasAuthSessionCookies(config: { url: string }, cookies: readonly { name: string }[]) {
+  const name = `sb-${new URL(config.url).hostname.split(".")[0]}-auth-token`;
+  return cookies.some((cookie) => cookie.name === name || cookie.name.startsWith(name + "."));
+}
+
 export function workspaceConfigured() {
   return Boolean(authConfig() && process.env.DATABASE_URL && process.env.APP_BASE_URL);
 }

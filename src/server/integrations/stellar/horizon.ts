@@ -130,6 +130,26 @@ export class HorizonTestnet implements StellarReader {
     return { root, ledger };
   }
 
+  async accountBalances(address: string, issuer: string, signal?: AbortSignal) {
+    if (!isStellarAccount(address) || !isStellarAccount(issuer)) throw new HorizonFailure("INVALID_WALLET_ADDRESS");
+    const account = await this.readTestnetAccount(address, accountSchema, signal);
+    if (!account) return null;
+    if (account.account_id !== address) throw new HorizonFailure("HORIZON_INVALID_RESPONSE");
+    const xlm = account.balances.find((line) => line.asset_type === "native");
+    if (!xlm) throw new HorizonFailure("HORIZON_INVALID_RESPONSE");
+    const usdc = account.balances.find((line) => line.asset_code === "USDC" && line.asset_issuer === issuer);
+    return { xlm: xlm.balance, usdc: usdc?.balance ?? null };
+  }
+
+  private async readTestnetAccount<T>(address: string, schema: z.ZodType<T>, signal?: AbortSignal) {
+    const [root, account] = await Promise.all([
+      this.read("/", rootSchema, signal),
+      this.read(`/accounts/${address}`, schema, signal, true),
+    ]);
+    if (root?.network_passphrase !== Networks.TESTNET) throw new HorizonFailure("HORIZON_WRONG_NETWORK");
+    return account;
+  }
+
   async head(signal?: AbortSignal, checkpoint?: StellarCheckpoint): Promise<StellarHead> {
     const { root, ledger } = await this.headWithReserve(signal);
     if (checkpoint) {
@@ -187,8 +207,7 @@ export class HorizonTestnet implements StellarReader {
 
   async canAuthenticate(address: string) {
     if (!isStellarAccount(address)) return false;
-    await this.headWithReserve();
-    const account = await this.read(`/accounts/${address}`, accountAuthSchema, undefined, true);
+    const account = await this.readTestnetAccount(address, accountAuthSchema);
     if (!account) return true; // Unfunded accounts authenticate with their own key.
     return account.account_id === address && account.signers.some((signer) =>
       signer.key === address && signer.type === "ed25519_public_key" &&

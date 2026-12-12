@@ -11,7 +11,7 @@ import { walletAuthSigner } from "@/server/auth/wallet-auth";
 import { WalletSignIn } from "@/components/wallet-sign-in";
 import { database } from "@/server/db/runtime";
 import { members, profiles, walletIdentities } from "@/server/db/schema";
-import { getWorkspaceOverview } from "@/server/db/workspace";
+import { getLinkedWallet, getWorkspaceOverview } from "@/server/db/workspace";
 import { workspaceTotals } from "@/server/domain/workspace/overview";
 import { initialReminders } from "@/server/domain/workspace/profile";
 import { changePassport, saveReminders, signOutAllDevices } from "./actions";
@@ -40,6 +40,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
   const [locked] = selected === "payout" ? await db.select({ id: members.id }).from(members)
     .where(and(eq(members.userId, userId), isNotNull(members.destinationLockedAt))).limit(1) : [];
   const passport = profile?.passportSlug ? new URL(`/passport/${profile.passportSlug}`, appOrigin()).href : null;
+  const payoutWallet = selected === "payout" ? await getLinkedWallet(userId) : null;
   const [walletLogin] = selected === "security" && walletAuthSigner()
     ? await db.select({ address: walletIdentities.address }).from(walletIdentities).where(eq(walletIdentities.userId, userId)) : [];
 
@@ -61,7 +62,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
         </>}
         {selected === "payout" && <>
           <h2>Stellar Testnet wallet</h2>
-          <StellarWallet address={profile?.testnetAddress ?? null} />
+          <StellarWallet address={payoutWallet} />
           <p>{locked ? "Started circles keep their locked wallet address." : "Your circle wallet is locked when the circle starts."}</p>
         </>}
         {selected === "passport" && <>
