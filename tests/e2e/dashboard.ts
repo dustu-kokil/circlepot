@@ -74,7 +74,12 @@ async function checkTheme(page: Page) {
   await preference("Light").waitFor({ state: "hidden" });
   assert.ok(await appearance.evaluate((summary) => document.activeElement === summary));
   await open(page, "/sign-in");
+  assert.equal(new URL(page.url()).pathname, "/auth");
+  const desktop = await page.locator(".sign-in-panel").boundingBox();
+  assert.ok(desktop && Math.abs(desktop.x + desktop.width / 2 - 720) < 2);
   await page.setViewportSize({ width: 320, height: 770 });
+  const mobile = await page.locator(".sign-in-panel").boundingBox();
+  assert.ok(mobile && Math.abs(mobile.x + mobile.width / 2 - 160) < 2);
   assert.equal(await appearance.getAttribute("aria-label"), "Appearance: Light");
   assert.equal(await background(), light);
   await appearance.click();
@@ -223,6 +228,34 @@ async function checkWalletLogin() {
   console.log("PASS wallet signup, GitHub account linking, cookie sessions, cross-origin rejection, replay rejection, and local and global revocation");
 }
 
+async function checkAuthErrorRecovery() {
+  assert.ok(browser);
+  const page = await browser.newPage();
+  const alias = await page.request.get(origin + "/sign-in?next=%2Fapprovals", { maxRedirects: 0 });
+  assert.equal(alias.headers().location, "/auth?next=%2Fapprovals");
+  const authPage = await page.request.get(origin + "/auth");
+  assert.equal(authPage.status(), 200);
+  assert.match(authPage.headers()["cache-control"], /no-store/);
+  await open(page, "/auth/callback?error=access_denied");
+  assert.equal(new URL(page.url()).pathname, "/auth");
+  await expectAlert(page, "GitHub sign-in could not complete", "error");
+
+  // Make the isolated runtime fail during sign-in rendering, then restore it before retrying.
+  await page.context().addCookies([{ name: "circlepot-wallet-session", value: "a".repeat(64), url: origin }]);
+  await fixture.db.execute(sql`alter table circlepot.wallet_sessions rename to e2e_unavailable_wallet_sessions`);
+  try {
+    await open(page, "/auth");
+    await expectAlert(page, "Sign-in is temporarily unavailable", "error");
+    await page.getByRole("button", { name: "Try again" }).waitFor();
+  } finally {
+    await fixture.db.execute(sql`alter table circlepot.e2e_unavailable_wallet_sessions rename to wallet_sessions`);
+  }
+  await page.getByRole("button", { name: "Try again" }).click();
+  await page.getByRole("heading", { name: "Sign in to CirclePot" }).waitFor();
+  await page.context().close();
+  console.log("PASS centered auth page, legacy redirect, GitHub error popup, and retry after a workspace outage");
+}
+
 try {
   app = await startTestApp(new URL(origin).port, {
     APP_BASE_URL: origin,
@@ -239,11 +272,12 @@ try {
   const stellar = testLedger(fixture.db);
 
   if (walletAuthLive) await checkWalletLogin();
+  await checkAuthErrorRecovery();
 
   await checkTheme(observer);
   const protectedPage = await observer.request.get(origin + "/approvals", { maxRedirects: 0 });
   assert.equal(protectedPage.status(), 307);
-  assert.match(protectedPage.headers().location, /\/sign-in\?next=%2Fapprovals/);
+  assert.match(protectedPage.headers().location, /\/auth\?next=%2Fapprovals/);
   assert.equal((await observer.request.get(origin + "/api/activity/export")).status(), 401);
   await observer.getByRole("button", { name: "Continue with GitHub" }).click();
   await expectAlert(observer, "GitHub sign-in could not complete", "error");

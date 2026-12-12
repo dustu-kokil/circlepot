@@ -1,2 +1,2 @@
 "use client";
-export { default } from "@/app/(app)/error";
+export { default } from "@/app/error";

@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { Feedback } from "@/lib/action-feedback";
 import { endWorkspaceSession, requirePageUser } from "@/server/auth/session";
+import { authPath } from "@/server/auth/return-path";
 import { database } from "@/server/db/runtime";
 import { profiles } from "@/server/db/schema";
 
@@ -43,5 +44,5 @@ export async function signOutAllDevices(): Promise<Feedback> {
   if (!method) {
     return { tone: "error", title: "Could not sign out all devices", detail: "Try again in a moment." };
   }
-  redirect(method === "wallet" ? "/sign-in?auth=signed-out-wallets" : "/sign-in?auth=signed-out-all");
+  redirect(authPath + (method === "wallet" ? "?auth=signed-out-wallets" : "?auth=signed-out-all"));
 }

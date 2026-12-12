@@ -46,7 +46,7 @@ const workspaceEndpoints = [
 const checks = [
   { label: "Public landing", run: async () => (await request("/")).ok },
   { label: "Sign-in has framing and cache protection", run: async () => {
-    const response = await request("/sign-in");
+    const response = await request("/auth");
     return response.ok && privateResponse(response) && response.headers.get("x-frame-options") === "DENY" &&
       response.headers.get("content-security-policy")?.includes("frame-ancestors 'none'") === true;
   } },
@@ -62,7 +62,7 @@ const checks = [
     const location = response.headers.get("location");
     if (!location || response.status < 300 || response.status >= 400) return false;
     const target = new URL(location, origin);
-    return target.origin === origin.origin && target.pathname === "/sign-in" && privateResponse(response);
+    return target.origin === origin.origin && target.pathname === "/auth" && privateResponse(response);
   } },
   { label: "All seven workspace endpoints require sign-in", run: async () => {
     const responses = await Promise.all(workspaceEndpoints.map(([method, path]) => request(path, method)));
@@ -73,7 +73,7 @@ const checks = [
     const location = response.headers.get("location");
     if (!location || response.status < 300 || response.status >= 400 || !privateResponse(response)) return false;
     const target = new URL(location, origin);
-    return target.origin === origin.origin && target.pathname === "/sign-in";
+    return target.origin === origin.origin && target.pathname === "/auth";
   } },
   { label: "Legacy simulation endpoints are disabled", run: async () => {
     const responses = await Promise.all([request("/api/demo"), request("/api/demo", "POST")]);

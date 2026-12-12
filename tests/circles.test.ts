@@ -42,7 +42,7 @@ test("preserves valid invitations through sign-in and constrains callback destin
     assert.equal(workspaceReturnPath(route), route);
   }
   assert.equal(workspaceReturnPath(`${path}&unused=other`), path);
-  for (const invalid of ["//example.com/", "https://example.com", "/circles/../status", "/circles\\@evil.example", "/circles/example/join"]) {
+  for (const invalid of ["//example.com/", "//[", "https://example.com", "/circles/../status", "/circles\\@evil.example", "/circles/example/join"]) {
     assert.equal(workspaceReturnPath(invalid), "/circles");
   }
 });
