@@ -14,7 +14,7 @@ import "./globals.css";
 import "./workspace.css";
 
 export const metadata: Metadata = {
-  title: "CirclePot â€“ Savings circles",
+  title: "CirclePot – Savings circles",
   description: "Organize a savings circle, track USDC contributions, and verify approvals on Stellar Testnet.",
 };
 
