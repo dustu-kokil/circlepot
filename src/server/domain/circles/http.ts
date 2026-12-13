@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import type { ZodType } from "zod";
 import { appOrigin, workspaceConfigured } from "@/server/auth/config";
+import { enforceRateLimit, RateLimitError, type RateLimitScope } from "@/server/auth/rate-limit";
 import { currentUserId } from "@/server/auth/session";
 import { circleService } from "@/server/db/circles";
+import { database } from "@/server/db/runtime";
 import { CircleFailure, circleIdSchema } from "./rules";
 import type { CircleService } from "./service";
 
@@ -62,6 +64,11 @@ async function withUser(handler: Handler, status: number) {
     if (!userId) throw new RequestError("SIGN_IN_REQUIRED", 401, "Sign in to use this workspace.");
     return NextResponse.json(await handler(circleService(), userId), { status, headers });
   } catch (error) {
+    if (error instanceof RateLimitError) {
+      return NextResponse.json({ code: "RATE_LIMITED", message: error.message }, {
+        status: 429, headers: { ...headers, "Retry-After": String(error.retryAfter) },
+      });
+    }
     if (error instanceof RequestError) {
       return NextResponse.json({ message: error.message, code: error.code }, { status: error.status, headers });
     }
@@ -80,6 +87,7 @@ export function circleQuery(handler: Handler) {
 
 export function circleCommand<T>(
   request: Request, schema: ZodType<T>, handler: (service: CircleService, userId: string, data: T) => unknown, status = 200,
+  limit?: RateLimitScope,
 ) {
   return withUser(async (service, userId) => {
     if (request.headers.get("origin") !== appOrigin()) {
@@ -87,6 +95,7 @@ export function circleCommand<T>(
     }
     const result = schema.safeParse(await readBody(request));
     if (!result.success) throw new RequestError("INVALID_INPUT", 400, result.error.issues[0].message);
+    if (limit) await enforceRateLimit(database(), limit, userId);
     return handler(service, userId, result.data);
   }, status);
 }

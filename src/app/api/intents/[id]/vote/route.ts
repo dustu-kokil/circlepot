@@ -7,5 +7,5 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   return circleCommand(request, payoutVoteSchema, (service, userId, input) => {
     if (!circleIdSchema.safeParse(id).success) throw new CircleFailure("NOT_FOUND", "This payout proposal could not be found.");
     return service.votePayout(userId, id, input);
-  });
+  }, 200, "payout-vote");
 }

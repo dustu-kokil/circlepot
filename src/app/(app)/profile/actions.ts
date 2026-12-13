@@ -9,6 +9,25 @@ import { endWorkspaceSession, requirePageUser } from "@/server/auth/session";
 import { authPath } from "@/server/auth/return-path";
 import { database } from "@/server/db/runtime";
 import { profiles } from "@/server/db/schema";
+import { profileDetailsSchema } from "@/server/domain/workspace/profile";
+
+export async function saveProfileDetails(form: FormData): Promise<Feedback> {
+  const userId = await requirePageUser("/profile");
+  const details = profileDetailsSchema.safeParse({
+    displayName: form.get("displayName"),
+    contactEmail: form.get("contactEmail"),
+  });
+  if (!details.success) return { tone: "error", title: "Check your profile details", detail: details.error.issues[0].message };
+  try {
+    await database().insert(profiles).values({ userId, createdAt: new Date(), ...details.data }).onConflictDoUpdate({
+      target: profiles.userId, set: details.data,
+    });
+  } catch {
+    return { tone: "error", title: "Profile could not be saved", detail: "Try saving your details again." };
+  }
+  revalidatePath("/profile");
+  return { tone: "success", title: "Profile saved" };
+}
 
 export async function saveReminders(form: FormData): Promise<Feedback> {
   const userId = await requirePageUser("/profile");

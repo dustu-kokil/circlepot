@@ -234,7 +234,7 @@ The deployment guide covers Vercel environment variables, the restricted applica
 - **Workspace access.** GitHub sign-in establishes the member’s identity. Server-side role and membership checks protect circle actions. Invites expire, and the database stores token hashes.
 - **Database and sessions.** The hosted setup uses a dedicated runtime role in a private Postgres schema. Remote database connections verify the TLS certificate and hostname. Authentication routes use private, non-cacheable responses and HTTP-only session cookies.
 - **Payment and approval integrity.** Reconciliation credits matching confirmed Testnet transfers once. The Soroban demo checks voter authorization and membership and rejects duplicate votes and votes for changed terms.
-- **Public evidence and settlement.** An audit link exposes confirmed transaction references and selected milestones. Workspace payouts remain rehearsals while the Gaian and custody signing integrations are being verified.
+- **Public evidence and settlement.** An audit link exposes confirmed transaction references and selected milestones. Approved wallet payouts can be signed and verified on Stellar Testnet. Automated custody signing and Gaian bank settlement are pending provider verification.
 
 [Security policy](SECURITY.md) · [Security architecture](docs/architecture.md) · [Release verification](docs/verification-and-demo.md)
 

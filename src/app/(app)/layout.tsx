@@ -31,7 +31,7 @@ function NotificationMenu({ pending }: { pending: number | null }) {
         {pending === null ? <p>Open Approvals to check for votes.</p> : pending > 0 ? (
           <Link href="/approvals">{pending} {pending === 1 ? "payout needs" : "payouts need"} your vote</Link>
         ) : <p>You’re caught up.</p>}
-        <Link href="/profile?tab=notifications">Notification settings</Link>
+        <Link href="/profile#notifications">Notification settings</Link>
       </div>
     </details>
   );
@@ -68,7 +68,7 @@ async function SignedInWorkspace({ children }: { children: ReactNode }) {
               <summary className="desk-icon-button desk-avatar" aria-label="Account menu"><UserRound size={18} /></summary>
               <div className="desk-menu-panel">
                 <Link href="/profile"><UserRound size={16} /> Profile</Link>
-                <Link href="/profile?tab=security"><ShieldCheck size={16} /> Security</Link>
+                <Link href="/profile#security"><ShieldCheck size={16} /> Security</Link>
                 <FeedbackForm action={signOut}><button type="submit"><LogOut size={16} /> Sign out</button></FeedbackForm>
               </div>
             </details>

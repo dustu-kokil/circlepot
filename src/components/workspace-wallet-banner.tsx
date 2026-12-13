@@ -21,7 +21,7 @@ export async function WorkspaceWalletBanner({ userId }: { userId: string }) {
         </div>
       </div>
       {address && <WalletBalances key={address} />}
-      <Link className="site-button site-button-outline" href="/profile?tab=payout">{address === null ? "Connect wallet" : "Manage wallet"}</Link>
+      <Link className="site-button site-button-outline" href="/profile#wallet">{address === null ? "Connect wallet" : "Manage wallet"}</Link>
     </section>
   );
 }
