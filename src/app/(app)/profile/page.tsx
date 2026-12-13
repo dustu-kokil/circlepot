@@ -1,114 +1,144 @@
-import { and, eq, isNotNull } from "drizzle-orm";
+import { eq } from "drizzle-orm";
+import { Bell, IdCard, ShieldCheck, UserRound, Wallet, type LucideIcon } from "lucide-react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { Suspense, type ReactNode } from "react";
 import { StellarWallet } from "@/components/stellar-wallet";
 import { FeedbackForm } from "@/components/feedback-form";
+import { ProfileDetailsForm } from "@/components/profile-details-form";
 import { WorkspaceNav } from "@/components/workspace-nav";
-import { WorkspaceHeading, WorkspaceTabs } from "@/components/workspace-ui";
+import { WalletSignIn } from "@/components/wallet-sign-in";
 import { formatUsdc } from "@/lib/stellar-amount";
 import { appOrigin } from "@/server/auth/config";
 import { authClient, currentIdentity, requirePageUser } from "@/server/auth/session";
 import { walletAuthSigner } from "@/server/auth/wallet-auth";
-import { WalletSignIn } from "@/components/wallet-sign-in";
 import { database } from "@/server/db/runtime";
-import { members, profiles, walletIdentities } from "@/server/db/schema";
+import { profiles, walletIdentities } from "@/server/db/schema";
 import { getLinkedWallet, getWorkspaceOverview } from "@/server/db/workspace";
 import { workspaceTotals } from "@/server/domain/workspace/overview";
 import { initialReminders } from "@/server/domain/workspace/profile";
-import { changePassport, saveReminders, signOutAllDevices } from "./actions";
+import { changePassport, saveProfileDetails, saveReminders, signOutAllDevices } from "./actions";
 
-const tabs = [
-  { id: "overview", label: "Overview" }, { id: "payout", label: "Payout account" },
-  { id: "passport", label: "Savings passport" }, { id: "security", label: "Security" },
-  { id: "notifications", label: "Notifications" },
-] as const;
+const legacySections = new Map([
+  ["overview", "personal"], ["payout", "wallet"], ["passport", "passport"],
+  ["security", "security"], ["notifications", "notifications"],
+]);
+
+function ProfileCard({ id, title, icon: Icon, children }: {
+  id: string; title: string; icon: LucideIcon; children: ReactNode;
+}) {
+  return (
+    <section id={id} className="desk-panel profile-card" aria-labelledby={id + "-title"}>
+      <header><span className="landing-icon"><Icon size={17} aria-hidden="true" /></span><h2 id={id + "-title"}>{title}</h2></header>
+      {children}
+    </section>
+  );
+}
+
+async function PersonalDetails({ profile, github }: { profile?: typeof profiles.$inferSelect; github: boolean }) {
+  const client = github && (profile?.displayName == null || profile?.contactEmail == null) ? await authClient() : null;
+  const user = (await client?.auth.getUser().catch(() => null))?.data.user;
+  const providerName = user?.user_metadata?.full_name ?? user?.user_metadata?.user_name;
+  return <ProfileDetailsForm action={saveProfileDetails}
+    displayName={profile?.displayName ?? (typeof providerName === "string" ? providerName.slice(0, 80) : "")}
+    contactEmail={profile?.contactEmail ?? user?.email ?? ""} />;
+}
+
+type Overview = Promise<Awaited<ReturnType<typeof getWorkspaceOverview>> | null>;
+
+async function ProfileTotals({ overview }: { overview: Overview }) {
+  const circles = await overview;
+  const totals = circles ? workspaceTotals(circles) : null;
+  return (
+    <dl className="profile-totals">
+      <div><dt>Circles joined</dt><dd>{circles?.length ?? "—"}</dd></div>
+      <div><dt>Total contributed</dt><dd>{totals ? formatUsdc(totals.saved) + " USDC" : "—"}</dd></div>
+      <div><dt>Total received</dt><dd>{totals ? formatUsdc(totals.received) + " USDC" : "—"}</dd></div>
+    </dl>
+  );
+}
+
+async function PassportTotals({ overview }: { overview: Overview }) {
+  const circles = await overview;
+  const totals = circles ? workspaceTotals(circles) : null;
+  const rate = totals?.contributions ? Math.round(totals.onTime * 100 / totals.contributions) + "%" : "—";
+  return <dl className="workspace-terms"><div><dt>Circles completed</dt><dd>{totals?.completed ?? "—"}</dd></div><div><dt>On-time payments</dt><dd>{rate}</dd></div></dl>;
+}
+
+async function ProfileWallet({ userId }: { userId: string }) {
+  return <StellarWallet address={await getLinkedWallet(userId)} />;
+}
 
 export default async function ProfilePage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const userId = await requirePageUser("/profile");
-  const query = await searchParams;
-  const selected = tabs.find((tab) => tab.id === query.tab)?.id ?? "overview";
+  const { tab } = await searchParams;
+  const section = legacySections.get(tab ?? "");
+  if (section) redirect(`/profile#${section}`);
+
   const db = database();
-  const [circles, [profile]] = await Promise.all([
-    getWorkspaceOverview(userId), db.select().from(profiles).where(eq(profiles.userId, userId)),
-  ]);
-  const totals = workspaceTotals(circles);
-  const reminders = profile?.emailReminders ?? initialReminders;
-  const rate = totals.contributions > 0 ? `${Math.round(totals.onTime * 100 / totals.contributions)}%` : "—";
+  const overview = getWorkspaceOverview(userId).catch(() => null);
   const identity = await currentIdentity();
-  const client = selected === "overview" && identity?.method === "github" ? await authClient() : null;
-  const user = (await client?.auth.getUser())?.data.user;
-  const name = user?.user_metadata?.full_name ?? user?.user_metadata?.user_name;
-  const [locked] = selected === "payout" ? await db.select({ id: members.id }).from(members)
-    .where(and(eq(members.userId, userId), isNotNull(members.destinationLockedAt))).limit(1) : [];
+  const github = identity?.method === "github";
+  const [account] = await db.select({ profile: profiles, signInWallet: walletIdentities.address }).from(profiles)
+    .leftJoin(walletIdentities, eq(walletIdentities.userId, profiles.userId)).where(eq(profiles.userId, userId));
+  const profile = account?.profile;
+  const signInWallet = account?.signInWallet;
+  const reminders = profile?.emailReminders ?? initialReminders;
   const passport = profile?.passportSlug ? new URL(`/passport/${profile.passportSlug}`, appOrigin()).href : null;
-  const payoutWallet = selected === "payout" ? await getLinkedWallet(userId) : null;
-  const [walletLogin] = selected === "security" && walletAuthSigner()
-    ? await db.select({ address: walletIdentities.address }).from(walletIdentities).where(eq(walletIdentities.userId, userId)) : [];
 
   return (
     <>
-      <WorkspaceHeading title="Profile" description="Manage your account, savings record, and notification preferences." />
-      <WorkspaceTabs path="/profile" selected={selected} tabs={tabs} />
-      <section className="desk-panel workspace-profile workspace-stack">
-        {selected === "overview" && <>
-          <h2>Account details</h2>
-          <dl className="workspace-terms">
-            <div><dt>Name</dt><dd>{typeof name === "string" ? name : identity?.method === "wallet" ? "Stellar wallet member" : "GitHub member"}</dd></div>
-            <div><dt>Email</dt><dd>{user?.email ?? "Unavailable"}</dd></div>
-            <div><dt>Circles joined</dt><dd>{circles.length}</dd></div>
-            <div><dt>Circles completed</dt><dd>{totals.completed}</dd></div>
-            <div><dt>Total contributed</dt><dd>{formatUsdc(totals.saved)} USDC</dd></div>
-            <div><dt>Total received</dt><dd>{formatUsdc(totals.received)} test USDC</dd></div>
-          </dl>
-        </>}
-        {selected === "payout" && <>
-          <h2>Stellar Testnet wallet</h2>
-          <StellarWallet address={payoutWallet} />
-          <p>{locked ? "Started circles keep their locked wallet address." : "Your circle wallet is locked when the circle starts."}</p>
-        </>}
-        {selected === "passport" && <>
-          <h2>Savings passport</h2>
-          <dl className="workspace-terms">
-            <div><dt>Circles completed</dt><dd>{totals.completed}</dd></div>
-            <div><dt>On-time payments</dt><dd>{rate}</dd></div>
-            <div><dt>Total saved</dt><dd>{formatUsdc(totals.saved)} USDC</dd></div>
-          </dl>
-          {/* Optional: the member can publish and later revoke a shareable summary. */}
-          <p>Anyone with the link can see these totals. The summary excludes your name, email, and circle names.</p>
-          {passport && <Link className="site-text-link" href={passport}>Open shareable passport</Link>}
-          <FeedbackForm action={changePassport}><input type="hidden" name="share" value={passport ? "off" : "on"} />
-            <button type="submit" className="site-button site-button-outline">{passport ? "Disable sharing" : "Create shareable link"}</button>
-          </FeedbackForm>
-        </>}
-        {selected === "security" && <>
-          <h2>Sessions</h2>
-          <ul className="event-list"><li><strong>Current browser</strong><span className="badge badge-status">{identity?.method === "wallet" ? "Stellar wallet session" : "GitHub session"}</span></li></ul>
-          <FeedbackForm action={signOutAllDevices}><button className="site-button site-button-outline" type="submit">{identity?.method === "wallet" ? "Sign out all wallet sessions" : "Sign out all devices"}</button></FeedbackForm>
-          {walletLogin && <div><h2>Sign-in wallet</h2><code>{walletLogin.address}</code></div>}
-          {walletLogin && identity?.method === "github" && (
-            <details><summary>Replace sign-in wallet</summary>
-              <p>Replacing this wallet signs out its CirclePot sessions. Your circle payout addresses remain locked.</p>
-              <WalletSignIn mode="link" />
-            </details>
-          )}
-          {!walletLogin && identity?.method === "github" && walletAuthSigner() && (
-            <div><h2>Enable wallet sign-in</h2><p>Link a wallet to keep this profile, circle memberships, and activity when you sign in with Stellar.</p><WalletSignIn mode="link" /></div>
-          )}
-          <h2>Passkeys</h2><button type="button" className="site-button site-button-outline" disabled>Coming soon</button>
-          <Link className="site-text-link" href="/security">CirclePot security</Link>
-        </>}
-        {selected === "notifications" && <>
-          <h2>Email preferences</h2>
-          <p>Preferences are saved to your account. Email delivery is pending.</p>
-          <FeedbackForm action={saveReminders}>
-            <fieldset><legend className="sr-only">Send me email when</legend>
-              <label><input name="due" type="checkbox" defaultChecked={reminders.due} /> A contribution is due</label>
-              <label><input name="approval" type="checkbox" defaultChecked={reminders.approval} /> A payout needs my approval</label>
-              <label><input name="payout" type="checkbox" defaultChecked={reminders.payout} /> A payout completes</label>
-            </fieldset>
-            <button type="submit" className="site-button site-button-ink">Save preferences</button>
-          </FeedbackForm>
-        </>}
-      </section>
+      <header className="profile-hero">
+        <div><h1>Profile</h1><p>Manage your personal details and account settings.</p></div>
+        <Suspense fallback={<p role="status">Loading savings totals…</p>}><ProfileTotals overview={overview} /></Suspense>
+      </header>
+      <div className="profile-grid">
+        <div className="profile-column">
+          <ProfileCard id="personal" title="Personal information" icon={UserRound}>
+            <Suspense fallback={<p role="status">Loading contact details…</p>}><PersonalDetails profile={profile} github={github} /></Suspense>
+          </ProfileCard>
+          <ProfileCard id="wallet" title="Stellar Testnet wallet" icon={Wallet}>
+            <p>Manage the wallet you use for circle contributions and payouts. Started circles keep their locked wallet address.</p>
+            <Suspense fallback={<p role="status">Checking wallet…</p>}><ProfileWallet userId={userId} /></Suspense>
+          </ProfileCard>
+          <ProfileCard id="security" title="Security" icon={ShieldCheck}>
+            <div className="profile-session"><span>Current session</span><strong>{github ? "GitHub session" : "Stellar wallet session"}</strong></div>
+            {signInWallet && <p>Sign-in wallet <code>{signInWallet}</code></p>}
+            {github && walletAuthSigner() && (
+              <div className="profile-security-wallet">
+                <h3>{signInWallet ? "Replace sign-in wallet" : "Enable wallet sign-in"}</h3>
+                <p>{signInWallet ? "Replacing this wallet signs out its CirclePot sessions." : "Link a wallet to keep this profile and its circle memberships when you sign in with Stellar."}</p>
+                <WalletSignIn mode="link" />
+              </div>
+            )}
+            <FeedbackForm action={signOutAllDevices}><button className="site-button site-button-outline" type="submit">{github ? "Sign out all devices" : "Sign out all wallet sessions"}</button></FeedbackForm>
+          </ProfileCard>
+        </div>
+        <div className="profile-column">
+          <ProfileCard id="identity-verification" title="Identity verification" icon={IdCard}>
+            <span className="badge badge-waiting">Coming later</span>
+            <p>Know Your Customer (KYC) verification will be available here.</p>
+          </ProfileCard>
+          <ProfileCard id="passport" title="Savings passport" icon={IdCard}>
+            <Suspense fallback={<p role="status">Loading savings record…</p>}><PassportTotals overview={overview} /></Suspense>
+            <p>Share a summary of your confirmed Testnet contributions. Your name and email stay private.</p>
+            {passport && <Link className="site-text-link" href={passport}>Open shareable passport</Link>}
+            <FeedbackForm action={changePassport}>
+              <input type="hidden" name="share" value={passport ? "off" : "on"} />
+              <button type="submit" className="site-button site-button-outline">{passport ? "Disable sharing" : "Create shareable link"}</button>
+            </FeedbackForm>
+          </ProfileCard>
+          <ProfileCard id="notifications" title="Email preferences" icon={Bell}>
+            <p>CirclePot saves these preferences. Email delivery is pending.</p>
+            <FeedbackForm action={saveReminders}>
+              <label className="profile-check"><input name="due" type="checkbox" defaultChecked={reminders.due} /> A contribution is due</label>
+              <label className="profile-check"><input name="approval" type="checkbox" defaultChecked={reminders.approval} /> A payout needs my approval</label>
+              <label className="profile-check"><input name="payout" type="checkbox" defaultChecked={reminders.payout} /> A payout completes</label>
+              <button type="submit" className="site-button site-button-outline">Save preferences</button>
+            </FeedbackForm>
+          </ProfileCard>
+        </div>
+      </div>
       <section className="workspace-section workspace-mobile-help"><h2>Help &amp; proof</h2><WorkspaceNav group="help" pending={0} /></section>
     </>
   );

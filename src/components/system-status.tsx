@@ -34,11 +34,11 @@ export async function SystemStatus() {
   const time = (at: string | null) => at ? `Last checked ${timestamp.format(new Date(at))} UTC.` : "No check recorded yet.";
   const systems = [
     { name: "Circle workspace", description: "Sign-in and circle records use the configured Supabase project.", icon: Database, badge: status.workspace === "CONFIGURED" ? "Configured" : status.workspace === "UNCONFIGURED" ? "Setup required" : "Unavailable", good: status.workspace === "CONFIGURED" },
-    { name: "Stellar Horizon", description: "Live Testnet ? " + time(status.stellar.checkedAt), icon: Globe2, badge: stateLabels[status.stellar.state], good: status.stellar.state === "OBSERVED" },
+    { name: "Stellar Horizon", description: "Live Testnet · " + time(status.stellar.checkedAt), icon: Globe2, badge: stateLabels[status.stellar.state], good: status.stellar.state === "OBSERVED" },
     { name: "Scheduled jobs", description: time(status.scheduler.checkedAt), icon: Clock4, badge: stateLabels[status.scheduler.state], good: status.scheduler.state === "OBSERVED" },
     { name: "Soroban contract", description: "Open the proof page to verify the deployed contract and recorded Testnet approvals.", icon: Fingerprint, badge: "Testnet proof" },
     { name: "Fystack", description: "Circle operators can register a wallet. Sandbox signing is unverified. No provider check recorded.", icon: ShieldCheck, badge: "Verification pending" },
-    { name: "Gaian", description: "Sandbox VietQR requires an approved user. Workspace payouts are simulated. No provider check recorded.", icon: Landmark, badge: "Settlement disabled" },
+    { name: "Gaian", description: "VietQR settlement requires an approved sandbox user. The workspace uses direct Stellar Testnet payouts.", icon: Landmark, badge: "Fiat settlement disabled" },
   ];
   return (
     <>

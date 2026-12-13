@@ -9,7 +9,9 @@ import { circles } from "@/server/db/schema";
 import { circleIdSchema } from "@/server/domain/circles/rules";
 
 export async function updateAuditListing(id: string, form: FormData): Promise<Feedback> {
-  const circleId = circleIdSchema.parse(id);
+  const parsed = circleIdSchema.safeParse(id);
+  if (!parsed.success) return { tone: "error", title: "Audit visibility could not be updated", detail: "Open the circle and try again." };
+  const circleId = parsed.data;
   const userId = await requirePageUser(`/circles/${circleId}`);
   const listed = form.get("listed") === "on";
   try {

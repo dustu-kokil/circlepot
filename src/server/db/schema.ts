@@ -8,6 +8,8 @@ const clock = (name: string) => timestamp(name, { withTimezone: true, mode: "dat
 
 export const profiles = privateSchema.table("profiles", {
   userId: uuid("user_id").primaryKey(),
+  displayName: text("display_name"),
+  contactEmail: text("contact_email"),
   emailReminders: jsonb("email_reminders").$type<EmailReminders>().notNull().default(initialReminders),
   passportSlug: text("passport_slug").unique(),
   testnetAddress: text("testnet_address"),
@@ -36,6 +38,16 @@ export const walletSessions = privateSchema.table("wallet_sessions", {
   expiresAt: clock("expires_at").notNull(),
   revokedAt: clock("revoked_at"),
 });
+
+export const requestLimits = privateSchema.table("request_limits", {
+  scope: text("scope").notNull(),
+  subjectHash: text("subject_hash").notNull(),
+  windowStartedAt: clock("window_started_at").notNull(),
+  attempts: integer("attempts").notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.scope, table.subjectHash] }),
+  index("request_limits_window_idx").on(table.windowStartedAt),
+]);
 
 export const circles = privateSchema.table("circles", {
   id: uuid("id").primaryKey(),

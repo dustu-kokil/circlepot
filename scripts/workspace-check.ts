@@ -35,10 +35,11 @@ async function checkDatabase(label: string, connection: string | undefined, expe
               to_regclass('circlepot.wallet_identities') is not null and
               to_regclass('circlepot.wallet_login_challenges') is not null and
               to_regclass('circlepot.wallet_sessions') is not null and
-              (select count(*) = 7 from information_schema.columns where table_schema = 'circlepot' and
+              to_regclass('circlepot.request_limits') is not null and
+              (select count(*) = 9 from information_schema.columns where table_schema = 'circlepot' and
                (table_name, column_name) in (('circles', 'audit_listed'), ('profiles', 'email_reminders'), ('profiles', 'passport_slug'),
                  ('profiles', 'testnet_address'), ('profiles', 'wallet_challenge_expires_at'), ('round_members', 'payment_xdr'),
-                 ('payout_intents', 'settled_at')))) as release_schema
+                 ('payout_intents', 'settled_at'), ('profiles', 'display_name'), ('profiles', 'contact_email')))) as release_schema
     `;
     if (!state.auth_schema) return { label, passed: false, detail: "Supabase auth schema unavailable" };
     if (requireMigration && !state.release_schema) return { label, passed: false, detail: "CirclePot migrations still need applying" };

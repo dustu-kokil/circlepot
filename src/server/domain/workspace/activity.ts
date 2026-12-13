@@ -3,15 +3,16 @@ import { z } from "zod";
 import type { RuntimeDatabase } from "../../db/runtime.ts";
 
 export const activityTypes = ["Contribution", "Vote", "Payout", "Refund"] as const;
-export const activityStatuses = ["Confirmed", "Approved", "Rejected", "Rehearsal approved", "Declined", "Settlement held"] as const;
+export const activityStatuses = ["Confirmed", "Approved", "Rejected", "Declined", "Settlement held"] as const;
 const filterFields = ["circle", "type", "status", "from", "to"] as const;
 type FilterInput = Partial<Record<typeof filterFields[number], unknown>>;
 
 export function activityFilters(input: FilterInput) {
+  const status = input.status === "Rehearsal approved" ? "Approved" : input.status;
   return {
     circle: z.uuid().safeParse(input.circle).data ?? "",
     type: z.enum(activityTypes).safeParse(input.type).data ?? "",
-    status: z.enum(activityStatuses).safeParse(input.status).data ?? "",
+    status: z.enum(activityStatuses).safeParse(status).data ?? "",
     from: z.iso.date().safeParse(input.from).data ?? "",
     to: z.iso.date().safeParse(input.to).data ?? "",
   };

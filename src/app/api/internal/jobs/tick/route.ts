@@ -5,6 +5,7 @@ import { demoStorageMode } from "@/server/db/demo-persistence";
 import { runObservedTick } from "@/server/domain/release/observation";
 import { HorizonTestnet } from "@/server/integrations/stellar/horizon";
 import { pruneWalletAuth } from "@/server/auth/wallet-auth";
+import { pruneRateLimits } from "@/server/auth/rate-limit";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -22,5 +23,6 @@ export async function POST(request: Request) {
   }
   const stellar = new HorizonTestnet(process.env.STELLAR_HORIZON_URL);
   if (process.env.STELLAR_AUTH_SIGNING_SEED) await pruneWalletAuth(database());
+  await pruneRateLimits(database());
   return NextResponse.json(await runObservedTick(database(), stellar, "SCHEDULED_TICK", demoStorageMode() === "postgres"), { headers });
 }

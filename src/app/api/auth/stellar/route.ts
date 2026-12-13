@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { appOrigin, authCookieOptions, workspaceConfigured } from "@/server/auth/config";
+import { limitWalletSignIn, RateLimitError } from "@/server/auth/rate-limit";
 import { workspaceReturnPath } from "@/server/auth/return-path";
 import { currentIdentity } from "@/server/auth/session";
 import { completeSignInChallenge, issueSignInChallenge, newWalletToken, walletAuthSigner, WalletAuthError } from "@/server/auth/wallet-auth";
@@ -27,8 +28,14 @@ export async function POST(request: Request) {
     if (request.headers.get("origin") !== origin) throw new WalletAuthError("Open CirclePot to continue.", 403);
     const parsed = input.safeParse(await readBody(request));
     if (!parsed.success) throw new WalletAuthError("The wallet request is invalid.", 400);
+    await limitWalletSignIn(database(), request, parsed.data.phase);
     return await walletRequest(signer, new URL(origin).host, parsed.data);
   } catch (error) {
+    if (error instanceof RateLimitError) {
+      return NextResponse.json({ code: "RATE_LIMITED", message: error.message }, {
+        status: 429, headers: { ...headers, "Retry-After": String(error.retryAfter) },
+      });
+    }
     if (error instanceof RequestError || error instanceof WalletAuthError) {
       return NextResponse.json({ message: error.message }, { status: error.status, headers });
     }

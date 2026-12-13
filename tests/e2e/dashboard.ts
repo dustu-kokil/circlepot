@@ -5,7 +5,7 @@ import { Keypair, Networks, Transaction, TransactionBuilder } from "@stellar/ste
 import { createServer } from "node:http";
 import { chromium, type Page } from "playwright-core";
 import { eq, sql } from "drizzle-orm";
-import { circles, contributions, events, profiles, walletIdentities } from "../../src/server/db/schema.ts";
+import { circles, contributions, events, payoutIntents, profiles, requestLimits, walletIdentities } from "../../src/server/db/schema.ts";
 import { createTestDatabase, listen, startTestApp, startTestAuth, stopHttp, testPerson } from "./local-fixtures.ts";
 import { testLedger } from "./test-ledger.ts";
 
@@ -37,6 +37,26 @@ async function expectAlert(page: Page, title: string, tone: "success" | "error",
 
 async function open(page: Page, path: string) {
   await page.goto(origin + path, { waitUntil: "networkidle" });
+}
+
+async function expectThrottled(page: Page, scope: string, subject: string, path: string, data: object) {
+  const subjectHash = createHash("sha256").update(`${scope}:${subject}`).digest("hex");
+  await fixture.db.insert(requestLimits).values({
+    scope, subjectHash, attempts: 500, windowStartedAt: sql`date_trunc('minute', statement_timestamp())`,
+  }).onConflictDoUpdate({
+    target: [requestLimits.scope, requestLimits.subjectHash],
+    set: { attempts: 500, windowStartedAt: sql`date_trunc('minute', statement_timestamp())` },
+  });
+  try {
+    const response = await page.request.post(origin + path, { headers: { Origin: origin }, data });
+    assert.equal(response.status(), 429);
+    assert.equal(response.headers()["retry-after"], "60");
+    assert.equal(response.headers()["referrer-policy"], "no-referrer");
+    assert.match(response.headers()["cache-control"], /private.*no-store/);
+    assert.equal((await response.json()).code, "RATE_LIMITED");
+  } finally {
+    await fixture.db.delete(requestLimits).where(eq(requestLimits.subjectHash, subjectHash));
+  }
 }
 
 async function signIn(page: Page, person: number, path = "/circles") {
@@ -244,11 +264,14 @@ async function checkWalletLogin() {
   await newcomer.getByRole("button", { name: "Sign with Albedo" }).click();
   await expectAlert(newcomer, "Signed in to CirclePot", "success");
   await open(newcomer, "/profile?tab=payout");
-  await newcomer.getByText(fresh.publicKey(), { exact: true }).waitFor();
+  await newcomer.getByRole("region", { name: "Stellar Testnet wallet" }).last().getByText(fresh.publicKey(), { exact: true }).waitFor();
   await newcomer.locator('summary[aria-label="Account menu"]').click();
   await newcomer.getByRole("button", { name: "Sign out", exact: true }).click();
   await expectAlert(newcomer, "Signed out", "success");
   assert.equal((await newcomer.request.get(origin + "/api/activity/export")).status(), 401);
+  await expectThrottled(newcomer, "sign-in-challenge-shared", "all", "/api/auth/stellar", {
+    phase: "challenge", mode: "sign-in", address: fresh.publicKey(),
+  });
   await newcomer.context().close();
   console.log("PASS wallet signup, GitHub account linking, cookie sessions, cross-origin rejection, replay rejection, and local and global revocation");
 }
@@ -277,6 +300,10 @@ async function checkAuthErrorRecovery() {
   }
   await page.getByRole("button", { name: "Try again" }).click();
   await page.getByRole("heading", { name: "Sign in to CirclePot" }).waitFor();
+  const invalidSessionPage = await page.request.get(origin + "/circles", { maxRedirects: 0 });
+  assert.match(invalidSessionPage.headers()["cache-control"], /private.*no-store/);
+  assert.ok(!(await invalidSessionPage.text()).includes("My circles"));
+  assert.equal((await page.request.get(origin + "/api/activity/export")).status(), 401);
   await page.context().close();
   console.log("PASS centered auth page, legacy redirect, GitHub error popup, and retry after a workspace outage");
 }
@@ -328,6 +355,9 @@ try {
 
   await signIn(member, 1, invite.pathname + invite.search);
   await verifyTestWallet(member);
+  await expectThrottled(member, "circle-join", people[1].id, `/api/circles/${circleId}/join`, {
+    token: invite.searchParams.get("invite"), destination: Keypair.random().publicKey(),
+  });
   await open(member, oldInvite.pathname + oldInvite.search);
   await expectAlert(member, "Invitation unavailable", "error");
   await open(member, invite.pathname + invite.search);
@@ -386,6 +416,10 @@ try {
   assert.equal((await fixture.db.select().from(contributions)).length, 3);
 
   for (const page of [admin, member, third]) await open(page, "/approvals");
+  const [votingIntent] = await fixture.db.select().from(payoutIntents);
+  await expectThrottled(admin, "payout-vote", people[0].id, `/api/intents/${votingIntent.id}/vote`, {
+    revision: votingIntent.activeRevision, decision: "APPROVE",
+  });
   const pendingBadge = admin.getByRole("navigation", { name: "Workspace", exact: true }).getByLabel("1 payouts waiting for your vote");
   await pendingBadge.waitFor();
   await admin.getByRole("button", { name: "Approve payout" }).click();
@@ -462,11 +496,28 @@ try {
   console.log("PASS Activity filters and CSV result alerts, public audit listing, and unlisting");
 
   await open(admin, "/profile");
-  await admin.getByText(people[0].email, { exact: true }).waitFor();
-  await admin.getByRole("link", { name: "Payout account", exact: true }).click();
+  const name = admin.getByLabel("Full name");
+  const email = admin.getByLabel("Contact email");
+  await email.waitFor();
+  assert.equal(await email.inputValue(), people[0].email);
+  await admin.getByRole("heading", { name: "Identity verification" }).waitFor();
+  await admin.getByText("Coming later", { exact: true }).waitFor();
+  assert.equal(await admin.locator(".workspace-tabs").count(), 0);
   await admin.getByRole("heading", { name: "Stellar Testnet wallet" }).waitFor();
   await admin.getByRole("button", { name: "Change wallet" }).waitFor();
-  await admin.getByRole("link", { name: "Notifications", exact: true }).click();
+  await fixture.db.execute(sql`alter table circlepot.profiles add constraint e2e_name_disabled check (display_name is null)`);
+  await name.fill("Circle Organizer");
+  await email.fill("circle-organizer@example.com");
+  await admin.getByRole("button", { name: "Save profile" }).click();
+  await expectAlert(admin, "Profile could not be saved", "error");
+  assert.equal(await name.inputValue(), "Circle Organizer");
+  assert.equal(await email.inputValue(), "circle-organizer@example.com");
+  await fixture.db.execute(sql`alter table circlepot.profiles drop constraint e2e_name_disabled`);
+  await admin.getByRole("button", { name: "Save profile" }).click();
+  await expectAlert(admin, "Profile saved", "success");
+  await open(admin, "/profile");
+  assert.equal(await name.inputValue(), "Circle Organizer");
+  assert.equal(await email.inputValue(), "circle-organizer@example.com");
   await fixture.db.execute(sql`alter table circlepot.profiles add constraint e2e_due_disabled check (not (email_reminders->>'due')::boolean)`);
   const due = admin.getByRole("checkbox", { name: "A contribution is due" });
   await due.check();
@@ -482,7 +533,10 @@ try {
   await expectAlert(admin, "Passport link ready", "success");
   const shared = await admin.getByRole("link", { name: "Open shareable passport" }).getAttribute("href");
   assert.ok(shared);
-  assert.equal((await observer.request.get(shared)).status(), 200);
+  const passport = await observer.request.get(shared);
+  assert.equal(passport.status(), 200);
+  const passportPage = await passport.text();
+  assert.ok(!passportPage.includes("Circle Organizer") && !passportPage.includes("circle-organizer@example.com"));
   await admin.getByRole("button", { name: "Disable sharing" }).click();
   await expectAlert(admin, "Passport sharing disabled", "success");
   assert.equal((await observer.request.get(shared)).status(), 404);
@@ -512,6 +566,12 @@ try {
   await third.getByRole("radio", { name: "Light", exact: true }).waitFor({ state: "hidden" });
   await third.reload();
   assert.equal(await third.locator(".appearance-trigger").getAttribute("aria-label"), "Appearance: Light");
+  await third.setViewportSize({ width: 320, height: 770 });
+  await third.getByLabel("Full name").waitFor();
+  const mobileCards = await third.locator(".profile-card").evaluateAll((cards) =>
+    cards.map((card) => ({ x: card.getBoundingClientRect().x, right: card.getBoundingClientRect().right })));
+  assert.ok(mobileCards.length === 6 && mobileCards.every(({ x, right }) => x >= 0 && right <= 320));
+  assert.equal(await third.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
 
   await open(admin, "/profile?tab=security");
   auth.failLogout(true);

@@ -93,7 +93,7 @@ export default async function CirclePage({ params }: { params: Promise<{ id: str
           </section>
         )}
         <section className="card" aria-labelledby="circle-members-title">
-          <div className="section-heading"><span className="tile-icon"><Users size={19} /></span><div><h2 id="circle-members-title">Members</h2><p>{circle.members.length} of {circle.memberCount} joined Â· Listed in payout order</p></div></div>
+          <div className="section-heading"><span className="tile-icon"><Users size={19} /></span><div><h2 id="circle-members-title">Members</h2><p>{circle.members.length} of {circle.memberCount} joined · Listed in payout order</p></div></div>
           <ol className="member-list">
             {Array.from({ length: circle.memberCount }, (_, index) => {
               const slot = index + 1;
@@ -110,7 +110,7 @@ export default async function CirclePage({ params }: { params: Promise<{ id: str
             })}
           </ol>
           {circle.status === "FORMING" && circle.members.some((member) => member.isYou && !member.walletVerified) && (
-            <div className="workspace-action"><Link className="site-text-link" href="/profile?tab=payout">Verify a Stellar wallet</Link><CircleWalletUpdate circleId={id} /></div>
+            <div className="workspace-action"><Link className="site-text-link" href="/profile#wallet">Verify a Stellar wallet</Link><CircleWalletUpdate circleId={id} /></div>
           )}
         </section>
         {circle.isOrganizer && <section className="card workspace-profile workspace-stack" aria-labelledby="circle-settings-title">

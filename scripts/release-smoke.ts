@@ -2,7 +2,7 @@ import { z } from "zod";
 
 const statusSchema = z.object({
   workspace: z.string(),
-  stellar: z.object({ mode: z.string() }),
+  stellar: z.object({ mode: z.string(), state: z.string() }),
   scheduler: z.object({ state: z.string() }),
   history: z.object({ available: z.boolean() }),
 });
@@ -39,8 +39,11 @@ const fixtureId = "00000000-0000-4000-8000-000000000000";
 const workspaceEndpoints = [
   ["GET", "/api/circles"], ["POST", "/api/circles"],
   ["GET", `/api/circles/${fixtureId}`],
-  ...["invite", "join", "start"].map((action) => ["POST", `/api/circles/${fixtureId}/${action}`]),
+  ...["invite", "join", "start", "wallet", "payment/prepare", "payment/submit"]
+    .map((action) => ["POST", `/api/circles/${fixtureId}/${action}`]),
   ["POST", `/api/intents/${fixtureId}/vote`],
+  ["POST", "/api/wallet/challenge"], ["POST", "/api/wallet/verify"], ["GET", "/api/wallet/balance"],
+  ["GET", "/api/activity/export"],
 ];
 
 const checks = [
@@ -55,7 +58,8 @@ const checks = [
     if (!response.ok) return false;
     const status = statusSchema.safeParse(await response.json());
     return status.success && status.data.workspace === "CONFIGURED" && status.data.stellar.mode === "TESTNET" &&
-      status.data.history.available && (!checkScheduler || status.data.scheduler.state === "OBSERVED");
+      status.data.history.available && (!checkScheduler ||
+        (status.data.scheduler.state === "OBSERVED" && status.data.stellar.state === "OBSERVED"));
   } },
   { label: "Workspace sign-in redirect", run: async () => {
     const response = await request("/circles");
@@ -64,9 +68,10 @@ const checks = [
     const target = new URL(location, origin);
     return target.origin === origin.origin && target.pathname === "/auth" && privateResponse(response);
   } },
-  { label: "All seven workspace endpoints require sign-in", run: async () => {
+  { label: "Protected workspace endpoints require sign-in", run: async () => {
     const responses = await Promise.all(workspaceEndpoints.map(([method, path]) => request(path, method)));
-    return responses.every((response) => response.status === 401 && privateResponse(response));
+    return responses.every((response) => response.status === 401 && privateResponse(response) &&
+      response.headers.get("referrer-policy") === "no-referrer");
   } },
   { label: "OAuth callback without a code returns to sign-in", run: async () => {
     const response = await request("/auth/callback");
