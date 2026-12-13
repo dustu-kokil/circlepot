@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { Keypair, Networks, Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { asc, eq } from "drizzle-orm";
@@ -156,8 +157,38 @@ test("verifies contributions and settles an approved round only after an exact S
     assert.equal(new Set([memoA, memoB, memoC]).size, 3);
     assert.ok(!JSON.stringify(linh).includes(memoA));
     const receipts = new Map<string, { hash: string; successful: boolean; memo_type: string }>();
+    let pause: { path: string; enter: () => void; release: Promise<void> } | undefined;
+    const checkDatabaseDuringHorizon = async <T>(path: string, operation: () => Promise<T>, concurrent?: () => Promise<T>) => {
+      const entered = Promise.withResolvers<void>();
+      const released = Promise.withResolvers<void>();
+      const watchdog = new AbortController();
+      pause = { path, enter: entered.resolve, release: released.promise };
+      const first = operation();
+      let second: Promise<T> | undefined;
+      try {
+        const timeout = delay(3_000, false, { signal: watchdog.signal });
+        assert.equal(await Promise.race([entered.promise.then(() => true), first.then(() => false), timeout]), true);
+        second = concurrent?.();
+        assert.equal(await Promise.race([db.select().from(schema.circles).then(() => true), timeout]), true,
+          "A slow Horizon request must leave the database free.");
+      } finally {
+        watchdog.abort();
+        pause = undefined;
+        released.resolve();
+        await Promise.allSettled(second ? [first, second] : [first]);
+      }
+      const result = await first;
+      if (second) assert.deepEqual(await second, result);
+      return result;
+    };
     const horizon = new HorizonTestnet("https://testnet.example", async (input, init) => {
       const path = new URL(input.toString()).pathname;
+      if (pause?.path === path) {
+        const gate = pause;
+        pause = undefined;
+        gate.enter();
+        await gate.release;
+      }
       if (path === "/") return Response.json({ network_passphrase: Networks.TESTNET, history_latest_ledger: 101, history_elder_ledger: 1 });
       if (path === "/ledgers/101") return Response.json({ sequence: 101, hash, closed_at: new Date().toISOString(), base_reserve_in_stroops: 5_000_000, base_fee_in_stroops: 100 });
       if (path.endsWith("/payments")) return Response.json({ _embedded: { records: [] } });
@@ -175,7 +206,8 @@ test("verifies contributions and settles an approved round only after an exact S
       const stored = receipts.get(path.split("/").at(-1)!);
       return stored ? Response.json(stored) : new Response(null, { status: 404 });
     });
-    const payment = await preparePayment(db, horizon, people[0], circle.id);
+    const prepareContribution = () => preparePayment(db, horizon, people[0], circle.id);
+    const payment = await checkDatabaseDuringHorizon(`/accounts/${keys[0].publicKey()}`, prepareContribution, prepareContribution);
     assert.deepEqual(await preparePayment(db, horizon, people[0], circle.id), payment);
     const envelope = TransactionBuilder.fromXDR(payment.xdr, Networks.TESTNET);
     assert.ok(envelope instanceof Transaction);
@@ -234,13 +266,14 @@ test("verifies contributions and settles an approved round only after an exact S
     const finalVotes = await Promise.allSettled(people.slice(1).map((person) => service.votePayout(person, proposal.id, approve)));
     assert.equal(finalVotes.filter((result) => result.status === "fulfilled").length, 1);
     assert.equal((await db.select().from(schema.payoutVotes)).length, 2);
-    const payout = await prepareStellarPayout(db, horizon, proposal.id);
+    const preparePayout = () => prepareStellarPayout(db, horizon, proposal.id);
+    const payout = await checkDatabaseDuringHorizon(`/accounts/${wallet.address}`, preparePayout, preparePayout);
     assert.deepEqual(await prepareStellarPayout(db, horizon, proposal.id), payout);
     await assert.rejects(recordStellarPayout(db, horizon, proposal.id, hash), /does not match/);
     await assert.rejects(recordStellarPayout(db, horizon, proposal.id, payout.hash), /has not confirmed/);
     receipts.set(payout.hash, { hash: payout.hash, successful: true, memo_type: "text" });
-    await recordStellarPayout(db, horizon, proposal.id, payout.hash);
-    await recordStellarPayout(db, horizon, proposal.id, payout.hash);
+    const recordPayout = () => recordStellarPayout(db, horizon, proposal.id, payout.hash);
+    await checkDatabaseDuringHorizon(`/transactions/${payout.hash}`, recordPayout, recordPayout);
     const afterReview = await service.detail(people[0], circle.id);
     assert.equal(afterReview.payout?.status, "SETTLED");
     assert.equal(afterReview.payout?.transactionHash, payout.hash);
