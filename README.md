@@ -169,6 +169,43 @@ flowchart TD
 
 The app walkthrough is available at `/guide`. The Testnet proof at `/proof` shows the separate wallet-signed demonstration. [Product requirements](docs/product.md) · [Verification and demo](docs/verification-and-demo.md)
 
+## Project file architecture
+
+```text
+circlepot/
+├── src/
+│   ├── app/                              # Next.js App Router pages, layouts, and API route handlers
+│   │   ├── (app)/                        # Authenticated workspace (circles, approvals, activity, explore, profile)
+│   │   ├── api/                          # Route handlers (auth/stellar, wallet, circles, intents, activity/export, status, internal/jobs/tick, demo)
+│   │   ├── audit/                        # Public audit pages (/audit/testnet/[slug], /audit/[id])
+│   │   ├── auth/                         # Sign-in page (/auth) and GitHub OAuth callback (/auth/callback)
+│   │   ├── guide/ & walkthrough/         # CirclePot walkthrough pages
+│   │   ├── passport/[token]/             # Shareable member savings passport page
+│   │   ├── proof/ & status/              # Live Soroban Testnet proof and system status pages
+│   │   ├── public/circles/[id]/          # Organizer-listed public circle audits
+│   │   ├── security/ & sign-in/          # Security overview and sign-in redirect
+│   │   └── page.tsx                      # Public landing page
+│   ├── components/                       # Shared UI, circle forms, Varial/Albedo wallet flows, and proof/audit views
+│   ├── lib/                              # Stellar amount formatting, Explorer links, theme/feedback helpers
+│   ├── server/
+│   │   ├── auth/                         # Supabase SSR session, SEP-10 Stellar wallet auth, and cookie helpers
+│   │   ├── db/                           # Drizzle schema, Postgres TLS/Supabase CA connection, and demo store
+│   │   ├── domain/                       # Domain rules & services (circles, contributions, payouts, audit, release, workspace)
+│   │   └── integrations/                 # Stellar Horizon, XDR envelope, Soroban RPC, and Gaian sandbox adapters
+│   └── proxy.ts                          # Request-boundary session refresh and protected route guard
+├── contracts/circle-registry/            # Rust Soroban smart contract (CircleRegistry), unit tests, and Testnet proof manifest
+├── drizzle/                              # Versioned PostgreSQL migrations (0000–0007)
+├── scripts/                              # Operator CLIs (migrate, workspace-check, release-smoke, testnet, payout, soroban-proof, scheduler)
+├── tests/                                # Node unit/integration tests (*.test.ts) and Playwright E2E suite (tests/e2e/)
+├── docs/                                 # Architecture, data/API, integration runbook, pilot, and deployment guides
+├── assets/                               # Brand marks and documentation screenshots
+├── .devcontainer/                        # VS Code Dev Container configuration
+├── .github/workflows/                    # CI workflows (web-quality, web-tests, stellar-contracts)
+├── Dockerfile & compose.yaml             # Multi-stage Docker development and standalone runner setup
+├── next.config.ts & vercel.json          # Security headers, conditional standalone output, and Vercel build config
+└── LICENSE, SECURITY.md, CODE_OF_CONDUCT.md
+```
+
 ## Tech stack and why we chose it
 
 | Technology | Role in CirclePot |
