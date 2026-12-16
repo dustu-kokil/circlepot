@@ -64,6 +64,19 @@ Set `CIRCLEPOT_E2E_CHROMIUM` to use an existing Chromium or Chrome executable. T
 
 Set `CIRCLEPOT_E2E_WALLET_LOGIN=1` to add wallet sign-in coverage. The browser exercises both SDK transports using isolated signing fixtures, and the server uses public Horizon for the Testnet account lookup. The suite verifies signup, account linking, replay rejection, and revocation on supported pages and APIs.
 
+## Edge-case coverage
+
+| Area | Automated coverage | Hosted or operator check |
+| --- | --- | --- |
+| Access and circle formation | Invalid and expired invites, reissued links, concurrent joins and starts, role boundaries, replayed wallet challenges, and session revocation | Use three independent real wallet sessions and verify the invite returns to the correct circle after sign-in. |
+| Pot setup | An expired job lease can be reclaimed. A wrong binding can be replaced while verification is queued. A running check or an opened round blocks replacement. | Check the original account for unexpected deposits before replacing its binding. Review signer loss or a changed custody configuration with the operator. |
+| Contributions | Duplicate operations, wrong amount, sender, memo and issuer, timeout after broadcast, receipt recovery after a depleted balance, retry after the round advances, truncated provider history, the deadline boundary, and old-round memos | Check actual wallets, trustlines, and ledger receipts. Unmatched or post-completion transfers require operator reconciliation. |
+| Calendar and held rounds | Month-end and DST deadlines, first-ledger timestamp precision, delayed timely payments that arrive after a hold, and late transfers outside the reopened window | Check the displayed timezone and a real missed deadline in a separate test circle. |
+| Approval and settlement | Distinct votes, stale revisions, one new vote after decline, concurrent quorum, custody mismatch, exact-hash settlement, interrupted receipt recording, replay, and all three payout turns | Repeat with real member signatures for multisig. Test the operator’s receipt recovery before inviting other members. |
+| Audit and privacy | Private-by-default audits, unlisting, link revocation, same-timestamp pagination, and organizer-only payment exceptions | Open the audit in a signed-out window before and after revocation, then check which wallet information the ledger links reveal. |
+
+Run the [solo Testnet checklist](solo-testnet-checklist.md) before treating a hosted deployment as ready for testers. Review failed or stranded transfers and extended Horizon history gaps manually. The pilot still depends on members continuing to contribute after receiving their payout. Automated refunds, signer recovery, and fiat settlement require their own workflows and tests.
+
 ## Two-minute demo
 
 | Time | Show |

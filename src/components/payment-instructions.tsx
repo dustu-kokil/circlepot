@@ -47,11 +47,16 @@ export function PaymentInstructions({ circleId, source, address, issuer, memo, a
       const { freighter, address } = await openTestnetWallet();
       if (address !== source) throw new Error("Select the wallet locked to this circle in Varial.");
       const path = `/api/circles/${circleId}/payment`;
-      const prepared = await submitCircle<{ xdr: string; address: string }>(`${path}/prepare`, {});
-      if (prepared.address !== address) throw new Error("The prepared payment uses a different wallet. Refresh the circle.");
-      const signed = await freighter.signTransaction(prepared.xdr, { address, networkPassphrase: testnetPassphrase });
-      if (signed.error || !signed.signedTxXdr || signed.signerAddress !== address) throw new Error("Approve the payment in the selected wallet to continue.");
-      const receipt = await submitCircle<{ hash: string; confirmed: boolean }>(`${path}/submit`, { xdr: signed.signedTxXdr });
+      const prepared = await submitCircle<{ state: "PREPARED"; xdr: string; address: string } | { state: "CONFIRMED"; hash: string }>(`${path}/prepare`, {});
+      let receipt;
+      if (prepared.state === "CONFIRMED") {
+        receipt = { hash: prepared.hash, confirmed: true };
+      } else {
+        if (prepared.address !== address) throw new Error("The prepared payment uses a different wallet. Refresh the circle.");
+        const signed = await freighter.signTransaction(prepared.xdr, { address, networkPassphrase: testnetPassphrase });
+        if (signed.error || !signed.signedTxXdr || signed.signerAddress !== address) throw new Error("Approve the payment in the selected wallet to continue.");
+        receipt = await submitCircle<{ hash: string; confirmed: boolean }>(`${path}/submit`, { xdr: signed.signedTxXdr });
+      }
       if (receipt.confirmed) setSent(true);
       notify({
         tone: receipt.confirmed ? "success" : "error",

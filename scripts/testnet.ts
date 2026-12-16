@@ -4,7 +4,7 @@ import { attachWallet } from "../src/server/domain/contributions/ledger.ts";
 import { runObservedTick } from "../src/server/domain/release/observation.ts";
 import { HorizonTestnet, isStellarAccount, testnetAssetIssuer } from "../src/server/integrations/stellar/horizon.ts";
 
-const [command, circleId, address, reference, custody, ...extra] = process.argv.slice(2);
+const [command, circleId, address, reference, ...options] = process.argv.slice(2);
 if (command === "probe") {
   const horizon = new HorizonTestnet(process.env.STELLAR_HORIZON_URL);
   const head = await horizon.head();
@@ -14,10 +14,11 @@ if (command === "probe") {
   try {
     if (command === "attach") {
       if (!circleIdSchema.safeParse(circleId).success || !address || !isStellarAccount(address) || !reference ||
-          (custody !== undefined && custody !== "--member-multisig") || extra.length) {
-        throw new Error("Usage: npm run testnet:attach -- <circle-id> <stellar-address> <custody-reference> [--member-multisig]");
+          options.some((option) => !["--member-multisig", "--replace-unverified"].includes(option)) || new Set(options).size !== options.length) {
+        throw new Error("Usage: npm run testnet:attach -- <circle-id> <stellar-address> <custody-reference> [--member-multisig] [--replace-unverified]");
       }
-      const id = await attachWallet(connection.db, circleId, address, testnetAssetIssuer(), reference, custody ? "MEMBER_MULTISIG" : "SUPERVISED");
+      const custody = options.includes("--member-multisig") ? "MEMBER_MULTISIG" : "SUPERVISED";
+      const id = await attachWallet(connection.db, circleId, address, testnetAssetIssuer(), reference, custody, options.includes("--replace-unverified"));
       console.log(`Wallet ${id} registered for testnet verification.`);
     } else {
       console.log(await runObservedTick(connection.db, new HorizonTestnet(process.env.STELLAR_HORIZON_URL), "MANUAL_TICK"));

@@ -5,6 +5,7 @@ import { enforceRateLimit, RateLimitError, type RateLimitScope } from "@/server/
 import { currentUserId } from "@/server/auth/session";
 import { circleService } from "@/server/db/circles";
 import { database } from "@/server/db/runtime";
+import { HorizonFailure } from "@/server/integrations/stellar/horizon";
 import { CircleFailure, circleIdSchema } from "./rules";
 import type { CircleService } from "./service";
 
@@ -75,6 +76,14 @@ async function withUser(handler: Handler, status: number) {
     if (error instanceof CircleFailure) {
       const status = ["NOT_FOUND", "INVITE_UNAVAILABLE"].includes(error.code) ? 404 : 409;
       return NextResponse.json({ message: error.message, code: error.code }, { status, headers });
+    }
+    if (error instanceof HorizonFailure) {
+      const historyGap = error.code === "LEDGER_HISTORY_GAP";
+      return NextResponse.json({
+        code: historyGap ? "LEDGER_HISTORY_GAP" : "STELLAR_UNAVAILABLE",
+        message: historyGap ? "Stellar history is incomplete. Ask the organizer to reconcile the existing payment."
+          : "Stellar Testnet is temporarily unavailable. Check your payment status before trying again.",
+      }, { status: 503, headers });
     }
     console.error("CirclePot workspace request failed", error instanceof Error ? error.name : "UnknownError");
     return NextResponse.json({ message: "The workspace could not complete that request.", code: "INTERNAL_ERROR" }, { status: 500, headers });

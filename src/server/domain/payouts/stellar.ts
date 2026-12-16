@@ -44,11 +44,10 @@ export async function prepareStellarPayout(db: CircleDatabase, horizon: HorizonT
     if (!(previous instanceof Transaction)) throw new Error("Reconcile the unsupported payout envelope before continuing.");
     const hash = Buffer.from(previous.hash()).toString("hex");
     const receipt = await horizon.transaction(hash);
-    if (receipt?.successful && receipt.hash === hash) {
+    if (receipt?.successful) {
       await settlePayout(db, intentId, hash, receipt.created_at);
       return { state: "SETTLED" as const, hash };
     }
-    if (receipt && receipt.hash !== hash) throw new Error("Stellar returned an unexpected payout receipt. Reconcile it before continuing.");
     if (head.closedAt <= intent.paymentExpiresAt) {
       const existing = !receipt && reusableEnvelope(intent);
       if (existing) {
@@ -59,15 +58,16 @@ export async function prepareStellarPayout(db: CircleDatabase, horizon: HorizonT
     }
     const startsAt = Number(previous.timeBounds?.minTime);
     const startedAt = new Date(startsAt > 0 ? startsAt * 1_000 : intent.paymentExpiresAt.getTime() - payoutLifetimeSeconds * 1_000);
-    if (!receipt && !await horizon.coversPayoutWindow(head, startedAt)) {
+    if (!receipt && !await horizon.coversTransactionWindow(head, startedAt)) {
       throw new Error("Stellar history does not cover the previous payout window. Reconcile it before preparing another payout.");
     }
   }
   await requireMemberQuorum(db, horizon, wallet, circle);
   const account = await horizon.paymentSource(wallet.address, wallet.assetIssuer, revision.grossAmount);
   if (!account) throw new Error("The approved pot account has insufficient Testnet USDC or XLM.");
-  const inspection = await horizon.inspectWallet(revision.destination, wallet.assetIssuer, revision.grossAmount);
-  if (!inspection.ready) throw new Error(`The recipient wallet cannot receive this payout (${inspection.code}).`);
+  if (!await horizon.canReceivePayment(revision.destination, wallet.assetIssuer, revision.grossAmount)) {
+    throw new Error("The recipient wallet needs an authorized trustline with enough capacity for this payout.");
+  }
   return db.transaction(async (tx) => {
     const latest = await approvedPayout(tx, intentId, true);
     if (latest.intent.transactionHash || latest.round.status !== "FUNDED") throw new Error("This round no longer awaits settlement.");
@@ -115,7 +115,7 @@ export async function recordStellarPayout(db: CircleDatabase, horizon: HorizonTe
   requireFundedEnvelope(snapshot.intent, snapshot.round, hash);
   await horizon.head();
   const receipt = await horizon.transaction(hash);
-  if (!receipt?.successful || receipt.hash !== hash) throw new Error("Stellar has not confirmed this payout.");
+  if (!receipt?.successful) throw new Error("Stellar has not confirmed this payout.");
   return settlePayout(db, intentId, hash, receipt.created_at);
 }
 

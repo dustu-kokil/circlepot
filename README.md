@@ -32,6 +32,8 @@ CirclePot gives a group one workspace to set terms, invite members, verify Stell
 
 **Current scope.** CirclePot supports supervised Testnet payouts and an opt-in member multisig mode for new pots. Members in multisig circles sign the exact payout transaction with their own wallets. The separate Soroban demonstration verifies wallet-signed votes. [Testnet pilot runbook](docs/stellar-testnet-pilot.md)
 
+To test all three member roles yourself, follow the [solo Testnet checklist](docs/solo-testnet-checklist.md).
+
 ## What sets CirclePot apart
 
 Digital savings circles are an established category. Money Fellows, for example, offers online circles with selectable payout slots and payment methods. CirclePot focuses on verifiable contributions and approval evidence for groups that organize their own circles. [Money Fellows product walkthrough](https://moneyfellows.com/en-us/how-it-works)
