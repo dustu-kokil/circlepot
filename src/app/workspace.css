@@ -81,6 +81,7 @@
 .workspace-tabs a[aria-current="page"] { background: var(--surface); font-weight: 700; }
 .workspace-approval { display: grid; grid-template-columns: 1.2fr 1fr 1fr auto; align-items: start; gap: 14px; padding: 17px; overflow-wrap: anywhere; }
 .workspace-approval strong { font-size: .94rem; }
+.stellar-payout-terms code { overflow-wrap: anywhere; }
 .workspace-approval .intro-actions { gap: 4px; }
 .workspace-approval .button { min-height: 44px; }
 .workspace-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 133px), 1fr)); gap: 10px; padding: 14px; margin-bottom: 15px; }

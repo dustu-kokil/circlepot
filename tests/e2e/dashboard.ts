@@ -385,6 +385,8 @@ try {
   await admin.getByRole("button", { name: "Refresh status" }).click();
   await admin.getByRole("heading", { name: "Round 1 contributions" }).waitFor();
   await admin.getByRole("button", { name: "Pay with Stellar wallet" }).waitFor();
+  await expectThrottled(admin, "payment-prepare", people[0].id, `/api/circles/${circleId}/payment/prepare`, {});
+  await expectThrottled(admin, "horizon-shared", "all", `/api/circles/${circleId}/payment/submit`, { xdr: "AAAA" });
   await admin.getByText("Payment details", { exact: true }).click();
   await admin.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
   await admin.getByRole("button", { name: "Copy your text memo" }).click();
@@ -435,7 +437,7 @@ try {
   await stellar.tick();
   await admin.getByRole("button", { name: "Refresh status" }).click();
   await admin.getByRole("heading", { name: "Settlement pending" }).waitFor();
-  await admin.getByText("Approved. The pot operator can now sign and submit the Testnet payout.").waitFor();
+  await admin.getByText("Approved. The Testnet payout is ready for signing.").waitFor();
   const payoutHash = await stellar.settle(circleId);
   await admin.getByRole("button", { name: "Refresh status" }).click();
   await expectAlert(admin, "Payout confirmed on Testnet", "success", false);
@@ -481,7 +483,8 @@ try {
   const publicPath = "/public/circles/" + circleId;
   assert.equal((await observer.request.get(origin + publicPath)).status(), 404);
   await open(admin, circlePath);
-  await admin.getByRole("checkbox", { name: "Make audit page public" }).check();
+  await admin.getByRole("checkbox", { name: "Enable audit link" }).check();
+  await admin.getByRole("checkbox", { name: "List in Explore" }).check();
   await admin.getByRole("button", { name: "Save visibility" }).click();
   await expectAlert(admin, "Audit listed in Explore", "success");
   assert.equal((await fixture.db.select().from(circles).where(eq(circles.id, circleId)))[0].auditListed, true);
@@ -489,11 +492,18 @@ try {
   await observer.getByRole("link", { name: /E2E savings circle/ }).click();
   await observer.getByRole("heading", { name: "Public circle audit" }).waitFor();
   assert.ok(!(await observer.locator("main").innerText()).includes(memo));
-  await admin.getByRole("checkbox", { name: "Make audit page public" }).uncheck();
+  const sharedAudit = await admin.getByRole("link", { name: "Public audit", exact: true }).getAttribute("href");
+  assert.ok(sharedAudit);
+  await admin.getByRole("checkbox", { name: "List in Explore" }).uncheck();
   await admin.getByRole("button", { name: "Save visibility" }).click();
-  await expectAlert(admin, "Audit removed from Explore", "success");
+  await expectAlert(admin, "Audit link enabled", "success");
   assert.equal((await observer.request.get(origin + publicPath)).status(), 404);
-  console.log("PASS Activity filters and CSV result alerts, public audit listing, and unlisting");
+  assert.equal((await observer.request.get(origin + sharedAudit)).status(), 200);
+  await admin.getByRole("checkbox", { name: "Enable audit link" }).uncheck();
+  await admin.getByRole("button", { name: "Save visibility" }).click();
+  await expectAlert(admin, "Audit sharing disabled", "success");
+  assert.equal((await observer.request.get(origin + sharedAudit)).status(), 404);
+  console.log("PASS Activity export, audit listing, unlisting, and link revocation");
 
   await open(admin, "/profile");
   const name = admin.getByLabel("Full name");

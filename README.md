@@ -30,24 +30,24 @@ A rotating savings circle pools a fixed contribution from every member each roun
 
 CirclePot gives a group one workspace to set terms, invite members, verify Stellar wallets, and make contributions. CirclePot reconciles confirmed Testnet payments, records member approvals, and gives the group a shareable audit with receipts.
 
-**Current scope.** The workspace supports real Testnet transfers of test USDC, including supervised payouts signed by the pot operator. The separate Soroban demonstration verifies wallet-signed quorum. [Testnet pilot runbook](docs/stellar-testnet-pilot.md)
+**Current scope.** CirclePot supports supervised Testnet payouts and an opt-in member multisig mode for new pots. Members in multisig circles sign the exact payout transaction with their own wallets. The separate Soroban demonstration verifies wallet-signed votes. [Testnet pilot runbook](docs/stellar-testnet-pilot.md)
 
 ## What sets CirclePot apart
 
 Digital savings circles are an established category. Money Fellows, for example, offers online circles with selectable payout slots and payment methods. CirclePot focuses on verifiable contributions and approval evidence for groups that organize their own circles. [Money Fellows product walkthrough](https://moneyfellows.com/en-us/how-it-works)
 
 - **Payments matched to member slots.** CirclePot checks the confirmed asset, issuer, destination, amount, and round memo before crediting a contribution.
-- **Shared payout decisions.** The workspace requires a strict member majority before producing the pot operator’s payout instruction. The Soroban demonstration shows two distinct member wallets approving the same terms.
-- **An audit link anyone can open.** A circle can share confirmed transaction references and round milestones while invitations and member records stay inside the workspace.
+- **Shared payout decisions.** Members see the locked recipient wallet and payout amount before voting. A multisig pot requires a configured member majority to sign its transactions on Stellar.
+- **Revocable audit links.** Circles start with private activity. Organizers can enable a share link and optionally list it in Explore. Linked ledger transactions expose wallet addresses.
 
 ## How it works
 
 CirclePot uses an authenticated Supabase workspace and Stellar Testnet for multi-member circles.
 
-1. **Form and lock the circle.** An organizer signs in with GitHub, defines the circle size (`2`–`12` members), contribution amount in test USDC, cadence (`WEEKLY` or `MONTHLY`), grace period, and strict-majority approval threshold, then shares single-or-multi-use hashed invite links. Once every slot is filled and each member locks their payout destination, starting the circle freezes the terms and enqueues wallet provisioning (`PROVISION_WALLET`).
+1. **Form and lock the circle.** An organizer signs in, sets the contribution, cadence, grace period, and approval threshold, and invites 1–11 others. The organizer is paid first, followed by members in join order. Starting freezes the terms and wallet addresses and queues wallet verification.
 2. **Attach and verify the pot wallet.** An operator attaches a dedicated Stellar Testnet account and custody reference (`npm run testnet:attach`). Before opening round 1, CirclePot checks Horizon for the Testnet network passphrase, sufficient XLM reserve and fee headroom, and an authorized Circle test USDC trustline with capacity for the full pot.
 3. **Collect and reconcile Testnet contributions.** Each member signs an exact contribution with Freighter. A worker polls Horizon using saved ledger checkpoints. It credits the member’s slot after matching the sender, asset, issuer, destination, amount, round window, and memo.
-4. **Approve and send the payout.** After every slot is funded, members vote on the payout. The operator signs and submits the approved envelope, then records the matching successful Testnet transaction. Recording the receipt opens the next round or completes the circle.
+4. **Approve and send the payout.** After every slot is funded, members vote on the payout. The operator or the configured member quorum signs the approved envelope, depending on custody mode. A confirmed receipt opens the next round or completes the circle. Rerun payout preparation to recover a confirmed receipt after interruption.
 5. **Share public proof without exposing private records.** Any visitor can open `/audit/testnet/[slug]` (or `/audit/[id]` for a demo session) to inspect confirmed transaction references and round milestones, `/proof` to inspect live Soroban contract state, and `/status` (`/proof?tab=status`) to check Stellar, scheduler, custody, and settlement readiness.
 
 ## How Stellar, Gaian, and Fystack are used
@@ -61,7 +61,7 @@ CirclePot uses an authenticated Supabase workspace and Stellar Testnet for multi
 ## Impact
 
 - **Eliminates informal ledger disputes.** Rotating savings groups (ROSCAs / *hụi* / *chits* / *tandas*) typically coordinate across group chats and manual spreadsheets. Matching every contribution against a confirmed Stellar Testnet operation and round-specific memo turns payment status into an objective ledger fact rather than a screenshot check.
-- **Makes approval and custody responsibilities visible.** The workspace checks the member majority before preparing a payout. The pot operator signs using external custody. Soroban `CircleRegistry` separately demonstrates wallet-authorized quorum.
+- **Makes approval and custody responsibilities visible.** Workspace votes authorize payout preparation. Supervised pots use an operator signature. Member multisig pots enforce their signature threshold on Stellar. Soroban `CircleRegistry` separately demonstrates wallet-authorized voting.
 - **Balances group privacy with public accountability.** Invitations, membership records, and private circle discussions remain restricted to authenticated members, while anyone with the circle's audit link can verify confirmed Testnet hashes and round milestones.
 - **Establishes a testable blueprint for local-currency payouts.** By pairing Stellar Testnet USDC pooling with Gaian's Stellar chain `148` VietQR quote validation and Fystack's custody boundary, CirclePot isolates each compliance, signing, and rate-tolerance gate before real funds are ever at risk.
 
@@ -163,7 +163,7 @@ flowchart TD
     Credit --> Funded{"Every slot funded?"}
     Funded -->|No| Pay
     Funded -->|Yes| Vote["Members vote on the payout proposal"]
-    Vote --> Sign["The pot operator signs and submits the approved payment"]
+    Vote --> Sign["The operator or member quorum signs the approved payment"]
     Sign --> Result["CirclePot verifies the payout and records its Testnet receipt"]
 ```
 
@@ -268,7 +268,7 @@ The deployment guide covers Vercel environment variables, the restricted applica
 
 ## Security
 
-- **Workspace access.** GitHub sign-in establishes the member’s identity. Server-side role and membership checks protect circle actions. Invites expire, and the database stores token hashes.
+- **Workspace access.** Stellar wallet sign-in and GitHub OAuth establish member identity. Server-side role and membership checks protect circle actions. Invites expire, and the database stores token hashes.
 - **Database and sessions.** The hosted setup uses a dedicated runtime role in a private Postgres schema. Remote database connections verify the TLS certificate and hostname. Authentication routes use private, non-cacheable responses and HTTP-only session cookies.
 - **Payment and approval integrity.** Reconciliation credits matching confirmed Testnet transfers once. The Soroban demo checks voter authorization and membership and rejects duplicate votes and votes for changed terms.
 - **Public evidence and settlement.** An audit link exposes confirmed transaction references and selected milestones. Approved wallet payouts can be signed and verified on Stellar Testnet. Automated custody signing and Gaian bank settlement are pending provider verification.

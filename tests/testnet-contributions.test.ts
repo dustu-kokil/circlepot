@@ -4,7 +4,7 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { Keypair, Networks, Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import * as schema from "../src/server/db/schema.ts";
@@ -17,6 +17,7 @@ import { isWaitingForMyVote, workspaceApprovals } from "../src/server/domain/wor
 import { runTestnetTick } from "../src/server/domain/contributions/runner.ts";
 import { preparePayment, submitPayment } from "../src/server/domain/contributions/payment.ts";
 import { prepareStellarPayout, recordStellarPayout } from "../src/server/domain/payouts/stellar.ts";
+import { reopenPayoutVote } from "../src/server/domain/payouts/rehearsal.ts";
 import {
   circleTestnetIssuer, HorizonTestnet, type IncomingStellarPayment, type StellarHead, type StellarPage, type WalletInspection,
 } from "../src/server/integrations/stellar/horizon.ts";
@@ -127,10 +128,12 @@ test("verifies contributions and settles an approved round only after an exact S
     let readiness: WalletInspection = { ready: false, code: "TRUSTLINE_NOT_READY" };
     let head: StellarHead = { ledger: 101, hash, oldestLedger: 1, closedAt: new Date() };
     let page: StellarPage = { entries: [], drained: true };
+    let quorumReady = false;
     const stellar = {
       inspectWallet: async () => readiness,
       head: async () => head,
       payments: async () => page,
+      hasMemberQuorum: async () => quorumReady,
     };
     const runDue = async () => {
       await db.update(schema.jobs).set({ runAfter: new Date(0) }).where(eq(schema.jobs.state, "PENDING"));
@@ -139,15 +142,19 @@ test("verifies contributions and settles an approved round only after an exact S
 
     await runDue();
     assert.equal((await service.detail(people[0], circle.id)).ledger.setupReason, "AWAITING_WALLET");
-    const walletId = await attachWallet(db, circle.id, address, issuer, "reference-wallet-1");
+    const walletId = await attachWallet(db, circle.id, address, issuer, "reference-wallet-1", "MEMBER_MULTISIG");
     await runDue();
     assert.equal((await service.detail(people[0], circle.id)).ledger.setupReason, "TRUSTLINE_NOT_READY");
     assert.equal((await db.select().from(schema.rounds)).length, 0);
 
     readiness = { ready: true, cursor: "10", ledger: 100, hash };
     await runDue();
+    assert.equal((await service.detail(people[0], circle.id)).ledger.setupReason, "POT_QUORUM_NOT_READY");
+    quorumReady = true;
+    await runDue();
     const [round] = await db.select().from(schema.rounds);
-    assert.equal(await attachWallet(db, circle.id, address, issuer, "reference-wallet-1"), walletId);
+    assert.equal(await attachWallet(db, circle.id, address, issuer, "reference-wallet-1", "MEMBER_MULTISIG"), walletId);
+    await assert.rejects(attachWallet(db, circle.id, address, issuer, "reference-wallet-1"), /different wallet binding/);
     const [an, linh, minh] = await Promise.all(people.map((person) => service.detail(person, circle.id)));
     assert.equal(an.status, "ACTIVE");
     const memoA = an.ledger.round?.own?.memo;
@@ -158,6 +165,8 @@ test("verifies contributions and settles an approved round only after an exact S
     assert.ok(!JSON.stringify(linh).includes(memoA));
     const receipts = new Map<string, { hash: string; successful: boolean; memo_type: string }>();
     let pause: { path: string; enter: () => void; release: Promise<void> } | undefined;
+    let potBalance = "100";
+    let activeSigners = keys.map((key) => ({ key: key.publicKey(), type: "ed25519_public_key", weight: 1 }));
     const checkDatabaseDuringHorizon = async <T>(path: string, operation: () => Promise<T>, concurrent?: () => Promise<T>) => {
       const entered = Promise.withResolvers<void>();
       const released = Promise.withResolvers<void>();
@@ -194,7 +203,9 @@ test("verifies contributions and settles an approved round only after an exact S
       if (path.endsWith("/payments")) return Response.json({ _embedded: { records: [] } });
       if (path.startsWith("/accounts/")) return Response.json({
         account_id: path.split("/").at(-1), sequence: "100", subentry_count: 1, num_sponsored: 0, num_sponsoring: 0,
-        balances: [{ asset_type: "native", balance: "10" }, { asset_type: "credit_alphanum4", asset_code: "USDC", asset_issuer: issuer, balance: "100", limit: "1000", is_authorized: true }],
+        thresholds: { low_threshold: 2, med_threshold: 2, high_threshold: 2 }, signers: activeSigners,
+        balances: [{ asset_type: "native", balance: "10" }, { asset_type: "credit_alphanum4", asset_code: "USDC", asset_issuer: issuer,
+          balance: path === `/accounts/${address}` ? potBalance : "100", limit: "1000", is_authorized: true }],
       });
       if (path === "/transactions") {
         const tx = TransactionBuilder.fromXDR((init?.body as URLSearchParams).get("tx")!, Networks.TESTNET);
@@ -254,9 +265,18 @@ test("verifies contributions and settles an approved round only after an exact S
     assert.equal(proposal.mode, "STELLAR");
     assert.equal(proposal.gross, "600000000");
     assert.equal(proposal.recipientSlot, 1);
+    assert.equal(proposal.destination, keys[0].publicKey());
     assert.deepEqual(await workspaceApprovals(db, randomUUID()), []);
     assert.equal((await workspaceApprovals(db, people[0])).filter(isWaitingForMyVote).length, 1);
-    const approve = { revision: proposal.revision, decision: "APPROVE" } as const;
+    const reject = { revision: proposal.revision, decision: "REJECT" } as const;
+    await service.votePayout(people[0], proposal.id, reject);
+    assert.equal((await service.votePayout(people[1], proposal.id, reject)).status, "DECLINED");
+    await assert.rejects(reopenPayoutVote(db, people[1], circle.id, proposal.id, 1), { code: "NOT_FOUND" });
+    await reopenPayoutVote(db, people[0], circle.id, proposal.id, 1);
+    await assert.rejects(reopenPayoutVote(db, people[0], circle.id, proposal.id, 1), { code: "PAYOUT_CLOSED" });
+    assert.equal((await service.detail(people[1], circle.id)).payout?.approvals, 0);
+    assert.equal((await service.detail(people[1], circle.id)).payout?.destination, proposal.destination);
+    const approve = { revision: 2, decision: "APPROVE" } as const;
     await assert.rejects(prepareStellarPayout(db, horizon, proposal.id), /no approved/);
     await assert.rejects(service.votePayout(randomUUID(), proposal.id, approve), { code: "NOT_FOUND" });
     await assert.rejects(service.votePayout(people[0], proposal.id, { ...approve, revision: 999 }), { code: "PAYOUT_STALE" });
@@ -265,15 +285,21 @@ test("verifies contributions and settles an approved round only after an exact S
     await assert.rejects(service.votePayout(people[0], proposal.id, { ...approve, decision: "REJECT" }), { code: "PAYOUT_VOTE_CONFLICT" });
     const finalVotes = await Promise.allSettled(people.slice(1).map((person) => service.votePayout(person, proposal.id, approve)));
     assert.equal(finalVotes.filter((result) => result.status === "fulfilled").length, 1);
-    assert.equal((await db.select().from(schema.payoutVotes)).length, 2);
+    assert.equal((await db.select().from(schema.payoutVotes)).length, 4);
     const preparePayout = () => prepareStellarPayout(db, horizon, proposal.id);
+    activeSigners = [...activeSigners, { key: address, type: "ed25519_public_key", weight: 1 }];
+    await assert.rejects(preparePayout(), /signers or thresholds/);
+    activeSigners.pop();
     const payout = await checkDatabaseDuringHorizon(`/accounts/${wallet.address}`, preparePayout, preparePayout);
     assert.deepEqual(await prepareStellarPayout(db, horizon, proposal.id), payout);
     await assert.rejects(recordStellarPayout(db, horizon, proposal.id, hash), /does not match/);
     await assert.rejects(recordStellarPayout(db, horizon, proposal.id, payout.hash), /has not confirmed/);
     receipts.set(payout.hash, { hash: payout.hash, successful: true, memo_type: "text" });
+    potBalance = "0";
     const recordPayout = () => recordStellarPayout(db, horizon, proposal.id, payout.hash);
-    await checkDatabaseDuringHorizon(`/transactions/${payout.hash}`, recordPayout, recordPayout);
+    assert.deepEqual(await checkDatabaseDuringHorizon(`/transactions/${payout.hash}`, preparePayout, preparePayout),
+      { state: "SETTLED", hash: payout.hash });
+    assert.deepEqual(await recordPayout(), { hash: payout.hash });
     const afterReview = await service.detail(people[0], circle.id);
     assert.equal(afterReview.payout?.status, "SETTLED");
     assert.equal(afterReview.payout?.transactionHash, payout.hash);
@@ -281,7 +307,14 @@ test("verifies contributions and settles an approved round only after an exact S
     assert.equal((await db.select().from(schema.rounds)).length, 2);
     assert.equal((await service.votePayout(people[0], proposal.id, approve)).status, "SETTLED");
 
-    const audit = await publicTestnetAudit(db, afterReview.auditSlug);
+    assert.equal(afterReview.auditSlug, null);
+    const [privateCircle] = await db.select().from(schema.circles).where(eq(schema.circles.id, circle.id));
+    assert.equal(await publicTestnetAudit(db, privateCircle.auditSlug), null);
+    await assert.rejects(service.setAuditVisibility(people[1], circle.id, true, true), { code: "NOT_FOUND" });
+    await service.setAuditVisibility(people[0], circle.id, true, true);
+    const { auditSlug } = await service.detail(people[0], circle.id);
+    assert.ok(auditSlug);
+    const audit = await publicTestnetAudit(db, auditSlug);
     assert.ok(audit);
     assert.equal(audit.mode, "STELLAR_TESTNET");
     assert.equal(audit.settlement, "STELLAR_TESTNET");
@@ -296,19 +329,47 @@ test("verifies contributions and settles an approved round only after an exact S
     await db.insert(schema.events).values(Array.from({ length: 21 }, () => ({
       id: randomUUID(), circleId: circle.id, type: "ROUND_FUNDED" as const, createdAt: sameTime,
     })));
-    const first = await publicTestnetAudit(db, afterReview.auditSlug);
+    const first = await publicTestnetAudit(db, auditSlug);
     assert.equal(first?.evidence.length, 20);
     const cursor = readAuditCursor(first?.next);
     assert.ok(cursor);
-    const second = await publicTestnetAudit(db, afterReview.auditSlug, cursor);
+    const second = await publicTestnetAudit(db, auditSlug, cursor);
     assert.equal(second?.evidence.length, audit.evidence.length + 1);
     assert.equal(second?.next, null);
     assert.equal(readAuditCursor("invalid"), null);
 
+    await service.setAuditVisibility(people[0], circle.id, false, true);
+    assert.equal(await publicTestnetAudit(db, auditSlug), null);
+    await service.setAuditVisibility(people[0], circle.id, true, false);
+    assert.notEqual((await service.detail(people[0], circle.id)).auditSlug, auditSlug);
+    assert.equal(await publicTestnetAudit(db, auditSlug), null);
+
+    const roundTwoFilter = and(eq(schema.rounds.circleId, circle.id), eq(schema.rounds.number, 2));
+    await db.update(schema.rounds).set({ openedAt: new Date(1), dueAt: new Date(2), graceEndsAt: new Date(3) }).where(roundTwoFilter);
+    page = { drained: true, entries: [] };
+    await runDue();
+    assert.equal((await service.detail(people[0], circle.id)).ledger.round?.status, "ON_HOLD");
+    await assert.rejects(service.reopenContributionWindow(people[1], circle.id, 2), { code: "NOT_FOUND" });
+    await service.reopenContributionWindow(people[0], circle.id, 2);
+    await assert.rejects(service.reopenContributionWindow(people[0], circle.id, 2), { code: "CIRCLE_LOCKED" });
+    const [reopened] = await db.select().from(schema.rounds).where(roundTwoFilter);
+    const roundTwo = (await service.detail(people[0], circle.id)).ledger.round;
+    assert.equal(roundTwo?.status, "LATE");
+    assert.ok(roundTwo?.own && reopened.reopenedAt && reopened.reopenedUntil);
+    head = { ...head, closedAt: reopened.reopenedAt };
+    page = { drained: true, entries: [
+      transfer("19", roundTwo.own.memo, { from: keys[0].publicKey(), closedAt: new Date(4) }),
+      transfer("20", roundTwo.own.memo, { from: keys[0].publicKey(), closedAt: reopened.reopenedAt }),
+    ] };
+    await runDue();
+    assert.ok((await service.detail(people[0], circle.id)).ledger.round?.own?.hash);
+    const [latePayment] = await db.select().from(schema.ledgerPayments).where(eq(schema.ledgerPayments.cursor, "19"));
+    assert.equal(latePayment.outcome, "OUT_OF_WINDOW");
+
     head = { ...head, ledger: 1 };
     await runDue();
     assert.equal((await service.detail(people[0], circle.id)).ledger.setupReason, "LEDGER_HISTORY_GAP");
-    assert.equal((await db.select().from(schema.contributions)).length, 3);
+    assert.equal((await db.select().from(schema.contributions)).length, 4);
   } finally {
     await engine.close();
   }

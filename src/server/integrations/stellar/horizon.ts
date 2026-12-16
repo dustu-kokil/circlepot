@@ -45,6 +45,12 @@ const accountAuthSchema = z.object({
   thresholds: z.object({ med_threshold: z.number().int().min(0).max(255) }),
   signers: z.array(z.object({ key: z.string(), type: z.string(), weight: z.number().int().min(0).max(255) })),
 });
+const potAuthSchema = accountAuthSchema.extend({
+  thresholds: accountAuthSchema.shape.thresholds.extend({
+    low_threshold: z.number().int().min(0).max(255),
+    high_threshold: z.number().int().min(0).max(255),
+  }),
+});
 const operationSchema = z.object({
   id: cursorSchema, paging_token: cursorSchema, type: z.string(), transaction_successful: z.boolean(),
   transaction_hash: hashSchema, created_at: dateSchema,
@@ -71,6 +77,7 @@ export interface StellarReader {
   inspectWallet(address: string, issuer: string, target: bigint, signal?: AbortSignal): Promise<WalletInspection>;
   head(signal?: AbortSignal, checkpoint?: StellarCheckpoint): Promise<StellarHead>;
   payments(address: string, cursor: string, signal?: AbortSignal): Promise<StellarPage>;
+  hasMemberQuorum?(address: string, members: readonly string[], threshold: number, signal?: AbortSignal): Promise<boolean>;
 }
 
 export class HorizonFailure extends Error {
@@ -203,6 +210,24 @@ export class HorizonTestnet implements StellarReader {
   async transaction(hash: string) {
     if (!hashSchema.safeParse(hash).success) throw new HorizonFailure("HORIZON_INVALID_HASH");
     return this.read(`/transactions/${hash}`, transactionSchema, undefined, true);
+  }
+
+  async coversPayoutWindow(head: StellarHead, startedAt: Date) {
+    const oldest = await this.read(`/ledgers/${head.oldestLedger}`, ledgerSchema);
+    return Boolean(oldest && oldest.sequence === head.oldestLedger && oldest.closed_at <= startedAt);
+  }
+
+  async hasMemberQuorum(address: string, members: readonly string[], threshold: number, signal?: AbortSignal) {
+    const expected = new Set(members);
+    if (!isStellarAccount(address) || expected.has(address) || expected.size !== members.length ||
+        threshold < 2 || threshold <= members.length / 2 || threshold > members.length) return false;
+    const account = await this.readTestnetAccount(address, potAuthSchema, signal);
+    if (account?.account_id !== address) return false;
+    const { low_threshold, med_threshold, high_threshold } = account.thresholds;
+    if ([low_threshold, med_threshold, high_threshold].some((level) => level !== threshold)) return false;
+    const active = account.signers.filter(({ weight }) => weight > 0);
+    return active.length === expected.size && active.every(({ key, type, weight }) =>
+      type === "ed25519_public_key" && weight === 1 && expected.delete(key));
   }
 
   async canAuthenticate(address: string) {

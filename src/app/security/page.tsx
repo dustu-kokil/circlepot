@@ -5,10 +5,10 @@ import { PublicFrame } from "@/components/public-frame";
 export const metadata = { title: "Security · CirclePot" };
 
 const controls = [
-  { icon: LockKeyhole, title: "Member access", description: "GitHub sign-in identifies each member. CirclePot checks membership before returning private circle details and checks the organizer role before locking terms." },
+  { icon: LockKeyhole, title: "Member access", description: "Members sign in using a Stellar wallet or GitHub. CirclePot checks membership before returning private circle details and checks the organizer role before locking terms." },
   { icon: Fingerprint, title: "Approval evidence", description: "The Testnet Soroban contract records a fixed proposal hash and requires each voting wallet to authorize its vote. The proof page links the contract and vote transactions." },
-  { icon: ShieldCheck, title: "Payments and custody", description: "Workspace contributions use test USDC. CirclePot verifies confirmed transfers on Stellar Testnet. Fiat settlement remains disabled while provider and custody checks are pending." },
-  { icon: ReceiptText, title: "Public receipt links", description: "Anyone with a circle’s audit link can see its Testnet milestones and confirmed contribution hashes. A Stellar explorer can show the ledger accounts involved in those transactions." },
+  { icon: ShieldCheck, title: "Payments and custody", description: "CirclePot verifies test USDC transfers on Stellar Testnet. An operator signs supervised payouts. Member multisig pots require a majority of the locked member wallets to sign." },
+  { icon: ReceiptText, title: "Audit sharing", description: "The organizer can enable or revoke a public audit link. The linked Stellar receipts can reveal the wallets involved. Stellar transactions remain visible on the network." },
 ];
 
 export default function SecurityPage() {

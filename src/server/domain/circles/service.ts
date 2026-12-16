@@ -8,7 +8,7 @@ import type { PayoutVoteInput } from "../payouts/rules.ts";
 import { CircleFailure, demoDestination, type CreateCircleInput, type JoinCircleInput } from "./rules.ts";
 import { linkedWallet } from "../workspace/wallet.ts";
 
-const { circles, members, invitations, events, jobs } = schema;
+const { circles, members, invitations, events, jobs, rounds } = schema;
 type Database = PgDatabase<PgQueryResultHKT, typeof schema>;
 type Transaction = Pick<Database, "insert" | "select">;
 type Circle = typeof circles.$inferSelect;
@@ -110,7 +110,7 @@ export class CircleService {
     ]);
     return {
       ...circleTerms(access.circle),
-      auditSlug: access.circle.auditSlug,
+      auditSlug: access.circle.auditShared ? access.circle.auditSlug : null,
       auditListed: access.circle.auditListed,
       isOrganizer,
       members: people.map(({ slot, userId: memberId, lockedAt, destination }) => ({
@@ -126,6 +126,31 @@ export class CircleService {
 
   async votePayout(userId: string, intentId: string, input: PayoutVoteInput) {
     return castPayoutVote(this.db, userId, intentId, input);
+  }
+
+  async setAuditVisibility(userId: string, circleId: string, shared: boolean, listed: boolean) {
+    const [updated] = await this.db.update(circles).set({
+      auditShared: shared,
+      auditListed: shared && listed,
+      ...(shared ? {} : { auditSlug: randomBytes(24).toString("hex") }),
+    }).where(and(eq(circles.id, circleId), eq(circles.organizerId, userId))).returning({ id: circles.id });
+    if (!updated) throw missingCircle();
+  }
+
+  async reopenContributionWindow(userId: string, circleId: string, roundNumber: number) {
+    return this.db.transaction(async (tx) => {
+      const circle = await lockCircle(tx, circleId);
+      if (!circle || circle.organizerId !== userId) throw missingCircle();
+      const [round] = await tx.select().from(rounds)
+        .where(and(eq(rounds.circleId, circleId), eq(rounds.number, roundNumber))).for("update");
+      const now = new Date();
+      if (circle.status !== "ACTIVE" || round?.status !== "ON_HOLD" || round.reopenedAt || now <= round.graceEndsAt) {
+        throw new CircleFailure("CIRCLE_LOCKED", "This round is unavailable for reopening.");
+      }
+      const reopenedUntil = new Date(now.getTime() + 24 * 60 * 60 * 1_000);
+      await tx.update(rounds).set({ status: "LATE", reopenedAt: now, reopenedUntil }).where(eq(rounds.id, round.id));
+      await tx.insert(events).values({ id: randomUUID(), circleId, actorId: userId, type: "ROUND_REOPENED", createdAt: now });
+    });
   }
 
   async previewInvite(circleId: string, token: string) {

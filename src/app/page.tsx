@@ -10,9 +10,9 @@ const steps = [
 ];
 
 const features = [
-  { icon: LockKeyhole, title: "Private circle membership", description: "Invite members with a time-limited link. GitHub sign-in keeps your circle’s workspace limited to its members." },
+  { icon: LockKeyhole, title: "Private circle membership", description: "Invite members with a time-limited link. Only signed-in members can access the circle’s workspace." },
   { icon: ScanLine, title: "Matched Testnet payments", description: "CirclePot checks the amount, asset, and memo against confirmed Stellar USDC transfers before crediting a contribution." },
-  { icon: ReceiptText, title: "A public audit trail", description: "Share a link that lets people check confirmed contributions and follow round milestones without a workspace account." },
+  { icon: ReceiptText, title: "Shareable receipts", description: "Enable a revocable audit link so people can check confirmed contributions and round milestones." },
   { icon: Fingerprint, title: "Wallet-signed approval proof", description: "Inspect the Testnet Soroban example to see how two registered wallets approve the same round terms." },
 ];
 

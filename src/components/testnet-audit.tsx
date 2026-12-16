@@ -11,6 +11,7 @@ const milestoneText = {
   WALLET_READY: "Testnet wallet verified",
   ROUND_LATE: "Contribution grace period started",
   ROUND_HELD: "Round paused after the grace period",
+  ROUND_REOPENED: "Contribution window reopened",
   ROUND_FUNDED: "Round fully funded",
   PAYOUT_PROPOSED: "Payout proposal opened",
   PAYOUT_APPROVED: "Payout approved",

@@ -5,7 +5,7 @@ import { circles, contributions, events, ledgerPayments, members, payoutIntents,
 
 const pageSize = 20;
 const publicMilestones = [
-  "WALLET_READY", "ROUND_LATE", "ROUND_HELD", "ROUND_FUNDED", "PAYOUT_PROPOSED", "PAYOUT_APPROVED", "PAYOUT_DECLINED", "PAYOUT_BLOCKED",
+  "WALLET_READY", "ROUND_LATE", "ROUND_HELD", "ROUND_REOPENED", "ROUND_FUNDED", "PAYOUT_PROPOSED", "PAYOUT_APPROVED", "PAYOUT_DECLINED", "PAYOUT_BLOCKED",
 ] as const;
 
 const cursorFields = z.tuple([z.iso.datetime({ precision: 3 }), z.uuid()]);
@@ -30,7 +30,7 @@ type PrivateAuditRow = {
 
 export async function publicTestnetAudit(db: CircleDatabase, slug: string, before?: Cursor) {
   const [circle] = await db.select({ id: circles.id }).from(circles)
-    .where(and(eq(circles.auditSlug, slug), eq(circles.mode, "TESTNET")));
+    .where(and(eq(circles.auditSlug, slug), eq(circles.auditShared, true), eq(circles.mode, "TESTNET")));
   if (!circle) return null;
   const [payments, milestones, settlements] = await Promise.all([
     db.select({

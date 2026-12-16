@@ -6,6 +6,7 @@ import type { CircleDatabase } from "../../db/runtime.ts";
 import { contributions, members, roundMembers, rounds, wallets } from "../../db/schema.ts";
 import { HorizonTestnet, isStellarAccount } from "../../integrations/stellar/horizon.ts";
 import { CircleFailure } from "../circles/rules.ts";
+import { contributionCutoff } from "./ledger.ts";
 
 export const signedPaymentInput = z.strictObject({ xdr: z.string().max(3_000).regex(/^[A-Za-z0-9+/]+={0,2}$/) });
 
@@ -34,6 +35,9 @@ export async function preparePayment(db: CircleDatabase, horizon: HorizonTestnet
   }
   const account = await horizon.paymentSource(source, wallet.assetIssuer, slot.expectedAmount);
   if (!account) throw new CircleFailure("PAYMENT_UNAVAILABLE", "Fund the locked wallet with test XLM and the circle’s test USDC before paying.");
+  if (snapshot.round.reopenedAt && account.closedAt < snapshot.round.reopenedAt) {
+    throw new CircleFailure("PAYMENT_UNAVAILABLE", "Stellar is catching up to the reopened window. Try again shortly.");
+  }
   if (slot.paymentExpiresAt && account.closedAt <= slot.paymentExpiresAt) {
     throw new CircleFailure("PAYMENT_UNAVAILABLE", "The previous payment window is still closing on Testnet. Check again shortly.");
   }
@@ -55,12 +59,12 @@ export async function preparePayment(db: CircleDatabase, horizon: HorizonTestnet
     if (row.slot.paymentXdr !== slot.paymentXdr || row.slot.paymentExpiresAt?.getTime() !== slot.paymentExpiresAt?.getTime()) {
       throw new CircleFailure("PAYMENT_UNAVAILABLE", "The previous payment changed. Try again.");
     }
-    const expiry = Math.floor(Math.min(round.graceEndsAt.getTime(), now.getTime() + 120_000) / 1_000);
+    const expiry = Math.floor(Math.min(contributionCutoff(round).getTime(), now.getTime() + 120_000) / 1_000);
     if (expiry * 1_000 <= now.getTime() + 10_000) throw new CircleFailure("PAYMENT_UNAVAILABLE", "The contribution window is closing.");
     const xdr = new TransactionBuilder(new Account(row.source, account.sequence), { fee: account.fee, networkPassphrase: Networks.TESTNET })
       .addMemo(Memo.text(row.slot.memo))
       .addOperation(Operation.payment({ destination: row.wallet.address, asset: new Asset("USDC", row.wallet.assetIssuer), amount: formatUsdc(row.slot.expectedAmount) }))
-      .setTimebounds(0, expiry).build().toXdr();
+      .setTimebounds(round.reopenedAt ? Math.ceil(round.reopenedAt.getTime() / 1_000) : 0, expiry).build().toXdr();
     await tx.update(roundMembers).set({ paymentXdr: xdr, paymentExpiresAt: new Date(expiry * 1_000) }).where(eq(roundMembers.id, row.slot.id));
     return { xdr, address: row.source };
   });

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { PayoutVoteActions } from "@/components/payout-vote-actions";
+import { StellarPayoutTerms } from "@/components/stellar-payout-terms";
 import { WorkspaceEmpty, WorkspaceHeading, WorkspaceTabs } from "@/components/workspace-ui";
 import { formatUsdc } from "@/lib/stellar-amount";
 import { testnetTransactionUrl } from "@/lib/testnet-links";
@@ -28,7 +29,9 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
       {rows.length ? <div className="workspace-stack">
         {rows.map((row) => <article className="desk-panel workspace-approval" key={row.id}>
           <div><h2>{row.circle}</h2><p>Round {row.round} · Recipient in slot {row.winnerSlot}</p></div>
-          <div><strong>{formatUsdc(row.amount)} test USDC</strong>{row.mode === "REHEARSAL" && <p>Legacy estimate {number.format(row.estimate)} {row.currency}</p>}</div>
+          <div><strong>{formatUsdc(row.amount)} test USDC</strong>{row.mode === "STELLAR" ?
+            <StellarPayoutTerms destination={row.destination} issuer={row.issuer} multisig={row.custodyMode === "MEMBER_MULTISIG"} /> :
+            <p>Legacy estimate {number.format(row.estimate)} {row.currency}</p>}</div>
           <div><strong>{row.approvals} of {row.threshold} approvals</strong><p>{statusLabel[row.status]}</p></div>
           <div className="workspace-stack">{isWaitingForMyVote(row) && <PayoutVoteActions intentId={row.id} revision={row.revision} />}
             {row.transactionHash && <a className="site-text-link" href={testnetTransactionUrl(row.transactionHash)} target="_blank" rel="noreferrer">View on Stellar Testnet <ArrowUpRight size={15} /></a>}

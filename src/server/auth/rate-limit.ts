@@ -16,6 +16,10 @@ const limits = {
   "circle-invite": 12,
   "circle-join": 20,
   "payout-vote": 40,
+  "payment-prepare": 12,
+  "payment-submit": 12,
+  "wallet-balance": 20,
+  "horizon-shared": 120,
 } as const;
 
 export type RateLimitScope = keyof typeof limits;
@@ -54,6 +58,11 @@ export async function limitWalletSignIn(db: CircleDatabase, request: Request, ph
   }
   await enforceRateLimit(db, `${scope}-global`, "all");
   await enforceRateLimit(db, scope, address);
+}
+
+export async function limitHorizonRequest(db: CircleDatabase, scope: "payment-prepare" | "payment-submit" | "wallet-balance", userId: string) {
+  await enforceRateLimit(db, scope, userId);
+  await enforceRateLimit(db, "horizon-shared", "all");
 }
 
 export async function pruneRateLimits(db: CircleDatabase) {
