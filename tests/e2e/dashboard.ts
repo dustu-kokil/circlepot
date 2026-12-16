@@ -140,6 +140,7 @@ async function verifyTestWallet(page: Page) {
   const signature = Buffer.from(key.sign(digest)).toString("base64");
   const proof = await page.request.post(origin + "/api/wallet/verify", { headers: { Origin: origin }, data: { address, signature } });
   assert.equal(proof.status(), 200);
+  return key;
 }
 
 async function checkWalletBanner(page: Page) {
@@ -340,7 +341,8 @@ try {
   await open(admin, "/circles/new");
   await admin.getByRole("button", { name: "Connect Stellar wallet" }).waitFor();
   assert.ok(await admin.getByRole("button", { name: "Create circle" }).isDisabled());
-  await verifyTestWallet(admin);
+  const organizerWallet = await verifyTestWallet(admin);
+  await mountVarial(admin, organizerWallet);
   await checkWalletBanner(admin);
   console.log("PASS OAuth redirect and callback, denied sign-in, protected routes, and appearance modes");
 
@@ -387,6 +389,23 @@ try {
   await admin.getByRole("button", { name: "Pay with Stellar wallet" }).waitFor();
   await expectThrottled(admin, "payment-prepare", people[0].id, `/api/circles/${circleId}/payment/prepare`, {});
   await expectThrottled(admin, "horizon-shared", "all", `/api/circles/${circleId}/payment/submit`, { xdr: "AAAA" });
+  const recoveryHash = "f".repeat(64);
+  const prepareRoute = `**/api/circles/${circleId}/payment/prepare`;
+  const submitRoute = `**/api/circles/${circleId}/payment/submit`;
+  let submittedAgain = false;
+  await admin.route(prepareRoute, (route) => route.fulfill({ json: { state: "CONFIRMED", hash: recoveryHash } }));
+  await admin.route(submitRoute, (route) => {
+    submittedAgain = true;
+    return route.abort();
+  });
+  await admin.getByRole("button", { name: "Pay with Stellar wallet" }).click();
+  await expectAlert(admin, "Payment confirmed on Testnet", "success", false);
+  assert.equal(await feedback(admin).getByRole("link", { name: "View on Stellar Testnet" }).getAttribute("href"),
+    "https://stellar.expert/explorer/testnet/tx/" + recoveryHash);
+  assert.equal(submittedAgain, false);
+  await admin.unroute(prepareRoute);
+  await admin.unroute(submitRoute);
+  await open(admin, circlePath);
   await admin.getByText("Payment details", { exact: true }).click();
   await admin.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
   await admin.getByRole("button", { name: "Copy your text memo" }).click();

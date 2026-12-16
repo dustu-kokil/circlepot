@@ -68,7 +68,7 @@ $circlepotOrigin = 'https://your-project.vercel.app'
 npm.cmd run release:smoke -- $circlepotOrigin
 ```
 
-Open `$circlepotOrigin/circles` in a browser and complete GitHub sign-in. Follow `/guide` with three test accounts to create a circle, safely test one Testnet contribution round, and open its public audit separately. The `/proof` page verifies the deployed three-wallet approval example. A linked workspace payout requires its own funded round, verified custody, and an approved Gaian sandbox route.
+Open `$circlepotOrigin/circles` in a browser and follow the [solo Testnet checklist](solo-testnet-checklist.md) to test the three member accounts, Stellar contributions, and supervised payouts. The `/proof` page verifies the separate on-chain approval example.
 
 ## 5. Start scheduled Testnet checks
 

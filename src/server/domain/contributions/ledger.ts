@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, asc, desc, eq, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import type { CircleDatabase, CircleTransaction } from "../../db/runtime.ts";
 import { circles, contributions, events, jobs, ledgerPayments, members, roundMembers, rounds, wallets, type PaymentOutcome } from "../../db/schema.ts";
 import {
@@ -12,31 +12,44 @@ import { demoDestination } from "../circles/rules.ts";
 export async function attachWallet(
   db: CircleDatabase, circleId: string, address: string, issuer: string, custodyReference: string,
   custodyMode: typeof wallets.$inferSelect.custodyMode = "SUPERVISED",
+  replaceUnverified = false,
 ) {
   const reference = custodyReference.trim();
   if (!isStellarAccount(address) || !isStellarAccount(issuer) || address === issuer || !reference || reference.length > 120) {
     throw new Error("Enter a valid Stellar Testnet account and a custody reference of 1 to 120 characters.");
   }
   return db.transaction(async (tx) => {
+    const jobKey = `provision-wallet:${circleId}`;
+    // Use the same lock order as the worker that finishes provisioning.
+    const [job] = await tx.select({ state: jobs.state }).from(jobs).where(eq(jobs.businessKey, jobKey)).for("update");
     const [circle] = await tx.select().from(circles).where(eq(circles.id, circleId)).for("update");
     if (!circle) throw new Error("Circle not found.");
     const [existing] = await tx.select().from(wallets).where(eq(wallets.circleId, circleId));
     if (existing) {
-      if (existing.address !== address || existing.assetIssuer !== issuer || existing.custodyReference !== reference || existing.custodyMode !== custodyMode) {
-        throw new Error("This circle already has a different wallet binding.");
+      if (existing.address === address && existing.assetIssuer === issuer && existing.custodyReference === reference && existing.custodyMode === custodyMode) return existing.id;
+      if (!replaceUnverified) throw new Error("This circle already has a different wallet binding.");
+      if (existing.status !== "VERIFYING" || circle.status !== "PROVISIONING") {
+        throw new Error("The pot can only be replaced before the first round opens.");
       }
-      return existing.id;
+      if (job?.state !== "PENDING") throw new Error("The current wallet check must finish before replacing this pot.");
     }
     if (circle.status !== "PROVISIONING") throw new Error("Only a circle awaiting wallet setup can accept a wallet.");
     const [member] = await tx.select({ id: members.id }).from(members).where(and(eq(members.circleId, circleId), eq(members.destination, address)));
     if (member) throw new Error("Assign a dedicated pot account separate from the member wallets.");
-    const id = randomUUID();
-    const inserted = await tx.insert(wallets).values({
-      id, circleId, address, assetIssuer: issuer, custodyReference: reference, custodyMode, status: "VERIFYING",
-    }).onConflictDoNothing().returning({ id: wallets.id });
-    if (inserted.length === 0) throw new Error("This wallet is already bound to another circle.");
+    const binding = { address, assetIssuer: issuer, custodyReference: reference, custodyMode };
+    const id = existing?.id ?? randomUUID();
+    if (existing) {
+      const [occupied] = await tx.select({ id: wallets.id }).from(wallets).where(and(eq(wallets.address, address), ne(wallets.id, id)));
+      if (occupied) throw new Error("This wallet is already bound to another circle.");
+      await tx.update(wallets).set(binding).where(eq(wallets.id, id));
+    } else {
+      const [inserted] = await tx.insert(wallets).values({
+        id, circleId, ...binding, status: "VERIFYING",
+      }).onConflictDoNothing().returning({ id: wallets.id });
+      if (!inserted) throw new Error("This wallet is already bound to another circle.");
+    }
     await tx.update(jobs).set({ runAfter: new Date(), lastError: null }).where(and(
-      eq(jobs.businessKey, `provision-wallet:${circleId}`), eq(jobs.state, "PENDING"),
+      eq(jobs.businessKey, jobKey), eq(jobs.state, "PENDING"),
     ));
     return id;
   });
@@ -96,12 +109,14 @@ function paymentOutcome(
   if (!slot) return "UNKNOWN_MEMO";
   if (slot.source !== demoDestination && payment.from !== slot.source) return "WRONG_SENDER";
   if (payment.amount !== slot.expectedAmount) return "WRONG_AMOUNT";
-  const withinOriginalWindow = payment.closedAt >= round.openedAt && payment.closedAt <= round.graceEndsAt;
+  // Stellar closes ledgers at whole-second precision. The random memo binds the transfer to this round.
+  const openedSecond = Math.floor(round.openedAt.getTime() / 1_000) * 1_000;
+  const withinOriginalWindow = payment.closedAt.getTime() >= openedSecond && payment.closedAt <= round.graceEndsAt;
   const withinReopenedWindow = round.reopenedAt && round.reopenedUntil &&
     payment.closedAt >= round.reopenedAt && payment.closedAt <= round.reopenedUntil;
   if (!withinOriginalWindow && !withinReopenedWindow) return "OUT_OF_WINDOW";
   if (paid.has(slot.id)) return "DUPLICATE";
-  return ["OPEN", "LATE"].includes(round.status) ? "MATCHED" : "ROUND_CLOSED";
+  return ["OPEN", "LATE", "ON_HOLD"].includes(round.status) ? "MATCHED" : "ROUND_CLOSED";
 }
 
 export async function reconcilePage(
@@ -109,7 +124,7 @@ export async function reconcilePage(
 ) {
   const [wallet] = await tx.select().from(wallets)
     .where(and(eq(wallets.id, walletId), eq(wallets.circleId, circleId))).for("update");
-  if (!wallet || wallet.cursor !== fromCursor) return;
+  if (!wallet || wallet.cursor !== fromCursor || (wallet.checkedLedger !== null && head.ledger < wallet.checkedLedger)) return;
   const [round] = await tx.select().from(rounds)
     .where(and(eq(rounds.circleId, circleId), ne(rounds.status, "PAID"))).for("update");
   if (!round) return;
@@ -119,13 +134,22 @@ export async function reconcilePage(
   const byMemo = new Map(entries.map(({ slot, source }) => [slot.memo, { ...slot, source }]));
   const paid = new Set(entries.filter(({ payment }) => payment !== null).map(({ slot }) => slot.id));
   const changes: (typeof events.$inferInsert)[] = [];
+  const unmatchedMemos = [...new Set(page.entries.flatMap(({ payment }) =>
+    payment?.memo && !byMemo.has(payment.memo) ? [payment.memo] : []))];
+  const pastSlots = unmatchedMemos.length ? await tx.select({ memo: roundMembers.memo, roundId: roundMembers.roundId })
+    .from(roundMembers).innerJoin(rounds, eq(rounds.id, roundMembers.roundId))
+    .where(and(eq(roundMembers.walletId, walletId), eq(rounds.circleId, circleId),
+      eq(rounds.status, "PAID"), inArray(roundMembers.memo, unmatchedMemos))) : [];
+  const pastRounds = new Map(pastSlots.map(({ memo, roundId }) => [memo, roundId]));
 
   for (const { cursor, payment } of page.entries) {
     if (!payment || BigInt(cursor) <= BigInt(fromCursor)) continue;
     const slot = payment.memo ? byMemo.get(payment.memo) : undefined;
-    const outcome = paymentOutcome(payment, wallet.assetIssuer, round, slot, paid);
+    const pastRound = payment.memo ? pastRounds.get(payment.memo) : undefined;
+    const classification = paymentOutcome(payment, wallet.assetIssuer, round, slot, paid);
+    const outcome = pastRound && classification === "UNKNOWN_MEMO" ? "ROUND_CLOSED" : classification;
     const [record] = await tx.insert(ledgerPayments).values({
-      id: randomUUID(), walletId, roundId: round.id, operationId: payment.id, cursor, hash: payment.hash,
+      id: randomUUID(), walletId, roundId: pastRound ?? round.id, operationId: payment.id, cursor, hash: payment.hash,
       amount: payment.amount, assetCode: payment.assetCode, assetIssuer: payment.assetIssuer, ledgerClosedAt: payment.closedAt, outcome,
     }).onConflictDoNothing().returning({ id: ledgerPayments.id });
     if (record && outcome === "MATCHED" && slot) {
@@ -135,13 +159,13 @@ export async function reconcilePage(
     }
   }
 
-  if (["OPEN", "LATE"].includes(round.status)) {
+  if (["OPEN", "LATE", "ON_HOLD"].includes(round.status)) {
     if (entries.length > 0 && paid.size === entries.length) {
       const fundedAt = new Date();
       await tx.update(rounds).set({ status: "FUNDED", fundedAt }).where(eq(rounds.id, round.id));
       await enqueuePayoutPreparation(tx, round.id, fundedAt);
       changes.push({ id: randomUUID(), circleId, type: "ROUND_FUNDED", createdAt: fundedAt });
-    } else if (page.drained && head.closedAt > contributionCutoff(round)) {
+    } else if (round.status !== "ON_HOLD" && page.drained && head.closedAt > contributionCutoff(round)) {
       await tx.update(rounds).set({ status: "ON_HOLD" }).where(eq(rounds.id, round.id));
       changes.push({ id: randomUUID(), circleId, type: "ROUND_HELD", createdAt: new Date() });
     } else if (round.status === "OPEN" && head.closedAt > round.dueAt) {
@@ -178,8 +202,8 @@ export async function contributionView(db: CircleDatabase, circleId: string, use
     isOrganizer ? db.select({
       id: ledgerPayments.id, hash: ledgerPayments.hash, outcome: ledgerPayments.outcome,
       amount: ledgerPayments.amount, assetCode: ledgerPayments.assetCode, closedAt: ledgerPayments.ledgerClosedAt,
-    }).from(ledgerPayments).where(and(eq(ledgerPayments.roundId, round.id), ne(ledgerPayments.outcome, "MATCHED")))
-      .orderBy(desc(ledgerPayments.ledgerClosedAt)).limit(15) : [],
+    }).from(ledgerPayments).where(and(eq(ledgerPayments.walletId, wallet.id), ne(ledgerPayments.outcome, "MATCHED")))
+      .orderBy(desc(ledgerPayments.ledgerClosedAt), desc(ledgerPayments.id)).limit(15) : [],
     db.select({ reason: jobs.lastError }).from(jobs).where(eq(jobs.businessKey, `poll-contributions:${circleId}`)),
   ]);
   const ownSlot = claims.find((claim) => claim.userId === userId);

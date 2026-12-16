@@ -121,6 +121,7 @@ export class HorizonTestnet implements StellarReader {
     } catch {
       throw new HorizonFailure("HORIZON_UNAVAILABLE");
     }
+    if (response.status === 410) throw new HorizonFailure("LEDGER_HISTORY_GAP");
     if (allowNotFound && response.status === 404) return null;
     if (!response.ok) throw new HorizonFailure("HORIZON_UNAVAILABLE");
     const body = await response.json().catch(() => null);
@@ -185,14 +186,16 @@ export class HorizonTestnet implements StellarReader {
     if (reserveCount < 0n) throw new HorizonFailure("HORIZON_INVALID_RESPONSE");
     const xlmRequired = reserveCount * BigInt(ledger.base_reserve_in_stroops) + BigInt(ledger.base_fee_in_stroops);
     if (!xlm || xlm.balance - (xlm.selling_liabilities ?? 0n) < xlmRequired) return { ready: false, code: "LOW_XLM" };
-    const trustline = account.balances.find((balance) => balance.asset_code === "USDC" && balance.asset_issuer === issuer);
-    if (!trustline?.is_authorized || trustline.limit === undefined ||
-        trustline.limit - trustline.balance - (trustline.buying_liabilities ?? 0n) < target) {
-      return { ready: false, code: "TRUSTLINE_NOT_READY" };
-    }
+    if (!hasReceivingCapacity(account, issuer, target)) return { ready: false, code: "TRUSTLINE_NOT_READY" };
     const history = await this.read(`/accounts/${address}/payments?order=desc&limit=1`, paymentsSchema, signal);
     if (!history || history._embedded.records.length > 1) throw new HorizonFailure("HORIZON_INVALID_RESPONSE");
     return { ready: true, cursor: history._embedded.records[0]?.paging_token ?? "0", ledger: ledger.sequence, hash: ledger.hash };
+  }
+
+  async canReceivePayment(address: string, issuer: string, amount: bigint) {
+    if (!isStellarAccount(address) || !isStellarAccount(issuer) || address === issuer) return false;
+    const account = await this.readTestnetAccount(address, accountSchema);
+    return account?.account_id === address && hasReceivingCapacity(account, issuer, amount);
   }
 
   async paymentSource(address: string, issuer: string, amount: bigint) {
@@ -209,10 +212,12 @@ export class HorizonTestnet implements StellarReader {
 
   async transaction(hash: string) {
     if (!hashSchema.safeParse(hash).success) throw new HorizonFailure("HORIZON_INVALID_HASH");
-    return this.read(`/transactions/${hash}`, transactionSchema, undefined, true);
+    const transaction = await this.read(`/transactions/${hash}`, transactionSchema, undefined, true);
+    if (transaction && transaction.hash !== hash) throw new HorizonFailure("HORIZON_INVALID_RESPONSE");
+    return transaction;
   }
 
-  async coversPayoutWindow(head: StellarHead, startedAt: Date) {
+  async coversTransactionWindow(head: StellarHead, startedAt: Date) {
     const oldest = await this.read(`/ledgers/${head.oldestLedger}`, ledgerSchema);
     return Boolean(oldest && oldest.sequence === head.oldestLedger && oldest.closed_at <= startedAt);
   }
@@ -281,4 +286,10 @@ export class HorizonTestnet implements StellarReader {
     });
     return { entries, drained: entries.length < paymentPageSize };
   }
+}
+
+function hasReceivingCapacity(account: z.infer<typeof accountSchema>, issuer: string, amount: bigint) {
+  const trustline = account.balances.find((balance) => balance.asset_code === "USDC" && balance.asset_issuer === issuer);
+  return Boolean(trustline?.is_authorized && trustline.limit !== undefined &&
+    trustline.limit - trustline.balance - (trustline.buying_liabilities ?? 0n) >= amount);
 }
