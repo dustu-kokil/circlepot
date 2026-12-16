@@ -1,7 +1,7 @@
 import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { CircleDatabase } from "../../db/runtime.ts";
-import { circles, members, payoutIntents, payoutRevisions, payoutVotes, roundMembers, rounds } from "../../db/schema.ts";
+import { circles, members, payoutIntents, payoutRevisions, payoutVotes, roundMembers, rounds, wallets } from "../../db/schema.ts";
 
 const voter = alias(members, "voter");
 const recipient = alias(members, "recipient");
@@ -22,6 +22,7 @@ export async function workspaceApprovals(db: CircleDatabase, userId: string) {
     id: payoutIntents.id, status: payoutIntents.status, mode: payoutIntents.mode, transactionHash: payoutIntents.transactionHash,
     circleId: circles.id, circle: circles.name, winnerSlot: recipient.slot, round: rounds.number, roundStatus: rounds.status,
     revision: payoutRevisions.number, amount: payoutRevisions.grossAmount, estimate: payoutRevisions.estimatedLocal,
+    destination: payoutRevisions.destination, issuer: wallets.assetIssuer, custodyMode: wallets.custodyMode,
     currency: payoutRevisions.currency, threshold: payoutRevisions.approvalThreshold,
     ownVote: payoutVotes.decision,
     approvals: sql<number>`(select count(*)::int from circlepot.payout_votes counted
@@ -29,6 +30,7 @@ export async function workspaceApprovals(db: CircleDatabase, userId: string) {
   }).from(payoutIntents)
     .innerJoin(rounds, eq(rounds.id, payoutIntents.roundId))
     .innerJoin(circles, eq(circles.id, rounds.circleId))
+    .leftJoin(wallets, eq(wallets.circleId, circles.id))
     .innerJoin(roundMembers, eq(roundMembers.roundId, rounds.id))
     .innerJoin(voter, and(eq(voter.id, roundMembers.memberId), eq(voter.circleId, circles.id), eq(voter.userId, userId)))
     .innerJoin(recipient, and(eq(recipient.id, payoutIntents.recipientMemberId), eq(recipient.circleId, circles.id)))

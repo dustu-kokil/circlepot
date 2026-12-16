@@ -54,6 +54,7 @@ export const circles = privateSchema.table("circles", {
   organizerId: uuid("organizer_id").notNull().references(() => profiles.userId),
   name: text("name").notNull(),
   auditSlug: text("audit_slug").notNull().unique(),
+  auditShared: boolean("audit_shared").notNull().default(false),
   auditListed: boolean("audit_listed").notNull().default(false),
   memberCount: integer("member_count").notNull(),
   contribution: bigint("contribution_stroops", { mode: "bigint" }).notNull(),
@@ -97,7 +98,7 @@ export const events = privateSchema.table("events", {
   circleId: uuid("circle_id").notNull().references(() => circles.id),
   actorId: uuid("actor_id").references(() => profiles.userId),
   type: text("type", { enum: [
-    "CIRCLE_CREATED", "MEMBER_JOINED", "CIRCLE_STARTED", "WALLET_READY", "PAYMENT_MATCHED", "ROUND_LATE", "ROUND_HELD", "ROUND_FUNDED",
+    "CIRCLE_CREATED", "MEMBER_JOINED", "CIRCLE_STARTED", "WALLET_READY", "PAYMENT_MATCHED", "ROUND_LATE", "ROUND_HELD", "ROUND_REOPENED", "ROUND_FUNDED",
     "PAYOUT_PROPOSED", "PAYOUT_VOTED", "PAYOUT_APPROVED", "PAYOUT_DECLINED", "PAYOUT_BLOCKED", "PAYOUT_SETTLED",
   ] }).notNull(),
   createdAt: clock("created_at").notNull(),
@@ -121,6 +122,7 @@ export const wallets = privateSchema.table("wallets", {
   circleId: uuid("circle_id").notNull().unique().references(() => circles.id),
   address: text("address").notNull().unique(),
   custodyReference: text("custody_reference").notNull(),
+  custodyMode: text("custody_mode", { enum: ["SUPERVISED", "MEMBER_MULTISIG"] }).notNull().default("SUPERVISED"),
   assetIssuer: text("asset_issuer").notNull(),
   status: text("status", { enum: ["VERIFYING", "READY"] }).notNull(),
   cursor: text("cursor"),
@@ -137,6 +139,8 @@ export const rounds = privateSchema.table("rounds", {
   openedAt: clock("opened_at").notNull(),
   dueAt: clock("due_at").notNull(),
   graceEndsAt: clock("grace_ends_at").notNull(),
+  reopenedAt: clock("reopened_at"),
+  reopenedUntil: clock("reopened_until"),
   fundedAt: clock("funded_at"),
   status: text("status", { enum: ["OPEN", "LATE", "ON_HOLD", "FUNDED", "PAID"] }).notNull(),
 }, (table) => [

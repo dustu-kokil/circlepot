@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { Account, Asset, Memo, Networks, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Account, Asset, Memo, Networks, Operation, Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { and, asc, eq } from "drizzle-orm";
 import { formatUsdc } from "../../../lib/stellar-amount.ts";
 import type { CircleDatabase } from "../../db/runtime.ts";
 import { circles, events, members, payoutIntents, payoutRevisions, rounds, wallets } from "../../db/schema.ts";
 import { HorizonTestnet, isStellarAccount } from "../../integrations/stellar/horizon.ts";
 import { openRound } from "../contributions/ledger.ts";
+
+const payoutLifetimeSeconds = 300;
 
 async function approvedPayout(db: Pick<CircleDatabase, "select">, intentId: string, lock = false) {
   if (lock) await db.select({ id: payoutIntents.id }).from(payoutIntents).where(eq(payoutIntents.id, intentId)).for("update");
@@ -28,21 +30,42 @@ function transactionHash(xdr: string) {
 
 function reusableEnvelope(intent: typeof payoutIntents.$inferSelect) {
   const { paymentXdr: xdr, paymentExpiresAt: expires } = intent;
-  return xdr && expires && expires > new Date() ? { xdr, hash: transactionHash(xdr), expiresAt: expires.toISOString() } : null;
+  return xdr && expires && expires > new Date() ? { state: "PREPARED" as const, xdr, hash: transactionHash(xdr), expiresAt: expires.toISOString() } : null;
 }
 
 export async function prepareStellarPayout(db: CircleDatabase, horizon: HorizonTestnet, intentId: string) {
-  const { intent, revision, wallet, round } = await approvedPayout(db, intentId);
-  if (intent.transactionHash || round.status !== "FUNDED") throw new Error("This round no longer awaits settlement.");
-  const existing = reusableEnvelope(intent);
-  if (existing) return existing;
+  const { intent, revision, wallet, round, circle } = await approvedPayout(db, intentId);
+  if (intent.status === "SETTLED" && intent.transactionHash) return { state: "SETTLED" as const, hash: intent.transactionHash };
+  if (round.status !== "FUNDED") throw new Error("This round no longer awaits settlement.");
+  if (intent.paymentXdr || intent.paymentExpiresAt) {
+    if (!intent.paymentXdr || !intent.paymentExpiresAt) throw new Error("The previous payout is missing its envelope or expiry. Reconcile it before continuing.");
+    const head = await horizon.head();
+    const previous = TransactionBuilder.fromXDR(intent.paymentXdr, Networks.TESTNET);
+    if (!(previous instanceof Transaction)) throw new Error("Reconcile the unsupported payout envelope before continuing.");
+    const hash = Buffer.from(previous.hash()).toString("hex");
+    const receipt = await horizon.transaction(hash);
+    if (receipt?.successful && receipt.hash === hash) {
+      await settlePayout(db, intentId, hash, receipt.created_at);
+      return { state: "SETTLED" as const, hash };
+    }
+    if (receipt && receipt.hash !== hash) throw new Error("Stellar returned an unexpected payout receipt. Reconcile it before continuing.");
+    if (head.closedAt <= intent.paymentExpiresAt) {
+      const existing = !receipt && reusableEnvelope(intent);
+      if (existing) {
+        await requireMemberQuorum(db, horizon, wallet, circle);
+        return existing;
+      }
+      throw new Error("Wait for the last payout window to close on Testnet.");
+    }
+    const startsAt = Number(previous.timeBounds?.minTime);
+    const startedAt = new Date(startsAt > 0 ? startsAt * 1_000 : intent.paymentExpiresAt.getTime() - payoutLifetimeSeconds * 1_000);
+    if (!receipt && !await horizon.coversPayoutWindow(head, startedAt)) {
+      throw new Error("Stellar history does not cover the previous payout window. Reconcile it before preparing another payout.");
+    }
+  }
+  await requireMemberQuorum(db, horizon, wallet, circle);
   const account = await horizon.paymentSource(wallet.address, wallet.assetIssuer, revision.grossAmount);
   if (!account) throw new Error("The approved pot account has insufficient Testnet USDC or XLM.");
-  if (intent.paymentXdr && intent.paymentExpiresAt) {
-    if (account.closedAt <= intent.paymentExpiresAt) throw new Error("Wait for the last payout window to close on Testnet.");
-    const submitted = await horizon.transaction(transactionHash(intent.paymentXdr));
-    if (submitted?.successful) throw new Error(`Record the existing confirmed payout ${submitted.hash}.`);
-  }
   const inspection = await horizon.inspectWallet(revision.destination, wallet.assetIssuer, revision.grossAmount);
   if (!inspection.ready) throw new Error(`The recipient wallet cannot receive this payout (${inspection.code}).`);
   return db.transaction(async (tx) => {
@@ -58,16 +81,26 @@ export async function prepareStellarPayout(db: CircleDatabase, horizon: HorizonT
     if (latest.intent.paymentXdr !== intent.paymentXdr || latest.intent.paymentExpiresAt?.getTime() !== intent.paymentExpiresAt?.getTime()) {
       throw new Error("The previous payout changed. Prepare the payout again.");
     }
-    const expiry = Math.floor(Date.now() / 1_000) + 300;
+    const start = Math.floor(account.closedAt.getTime() / 1_000);
+    const expiry = Math.floor(Date.now() / 1_000) + payoutLifetimeSeconds;
     const xdr = new TransactionBuilder(new Account(wallet.address, account.sequence), { fee: account.fee, networkPassphrase: Networks.TESTNET })
       .addMemo(Memo.text(`CP-PAYOUT-${intentId.replaceAll("-", "").slice(0, 18)}`))
       .addOperation(Operation.payment({
         destination: revision.destination, asset: new Asset("USDC", wallet.assetIssuer), amount: formatUsdc(revision.grossAmount),
-      })).setTimebounds(0, expiry).build().toXdr();
+      })).setTimebounds(start, expiry).build().toXdr();
     const expires = new Date(expiry * 1_000);
     await tx.update(payoutIntents).set({ paymentXdr: xdr, paymentExpiresAt: expires }).where(eq(payoutIntents.id, intentId));
-    return { xdr, hash: transactionHash(xdr), expiresAt: expires.toISOString() };
+    return { state: "PREPARED" as const, xdr, hash: transactionHash(xdr), expiresAt: expires.toISOString() };
   });
+}
+
+async function requireMemberQuorum(db: CircleDatabase, horizon: HorizonTestnet, wallet: typeof wallets.$inferSelect, circle: typeof circles.$inferSelect) {
+  if (wallet.custodyMode !== "MEMBER_MULTISIG") return;
+  const joined = await db.select({ address: members.destination }).from(members).where(eq(members.circleId, circle.id));
+  if (joined.length !== circle.memberCount ||
+      !await horizon.hasMemberQuorum(wallet.address, joined.map((member) => member.address), circle.approvalThreshold)) {
+    throw new Error("The pot's Testnet signers or thresholds do not match the locked circle. Reconcile custody before preparing a payout.");
+  }
 }
 
 function requireFundedEnvelope(intent: typeof payoutIntents.$inferSelect, round: typeof rounds.$inferSelect, hash: string) {
@@ -83,12 +116,16 @@ export async function recordStellarPayout(db: CircleDatabase, horizon: HorizonTe
   await horizon.head();
   const receipt = await horizon.transaction(hash);
   if (!receipt?.successful || receipt.hash !== hash) throw new Error("Stellar has not confirmed this payout.");
+  return settlePayout(db, intentId, hash, receipt.created_at);
+}
+
+async function settlePayout(db: CircleDatabase, intentId: string, hash: string, confirmedAt?: Date) {
   return db.transaction(async (tx) => {
     const { intent, round, wallet, circle } = await approvedPayout(tx, intentId, true);
     if (intent.transactionHash === hash) return { hash };
     requireFundedEnvelope(intent, round, hash);
     const now = new Date();
-    await tx.update(payoutIntents).set({ status: "SETTLED", transactionHash: hash, settledAt: receipt.created_at ?? now }).where(eq(payoutIntents.id, intentId));
+    await tx.update(payoutIntents).set({ status: "SETTLED", transactionHash: hash, settledAt: confirmedAt ?? now }).where(eq(payoutIntents.id, intentId));
     await tx.update(rounds).set({ status: "PAID" }).where(eq(rounds.id, round.id));
     await tx.insert(events).values({ id: randomUUID(), circleId: circle.id, type: "PAYOUT_SETTLED", createdAt: now });
     if (round.number < circle.memberCount) {

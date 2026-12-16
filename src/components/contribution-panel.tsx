@@ -19,6 +19,7 @@ function setupText(reason: string | null) {
     case "LOW_XLM": return "The assigned account needs more test XLM for its reserve and fees.";
     case "TRUSTLINE_NOT_READY": return "The assigned account needs an authorized USDC trustline with enough room for the pot.";
     case "AWAITING_WALLET": return "Waiting for an operator to register the circle’s testnet wallet.";
+    case "POT_QUORUM_NOT_READY": return "The pot account’s signers and thresholds must match the circle’s locked membership.";
     case null: return "Wallet setup is queued.";
     default: return "The latest testnet wallet check could not complete. CirclePot will retry.";
   }
@@ -52,7 +53,9 @@ export function ContributionPanel({ circleId, ledger, payoutStatus, payoutHash }
       <div className="workspace-action">
         <progress className="testnet-progress" aria-label="Confirmed contributions" value={confirmed} max={round.memberCount} />
         <p className="workspace-description">Due {dateTime.format(new Date(round.dueAt))} UTC</p>
-        {round.status === "LATE" && <p className="section-note">The due date passed. Payments can still arrive during the grace period.</p>}
+        {round.status === "LATE" && <p className="section-note">{round.reopenedUntil
+          ? `Reopened contributions close ${dateTime.format(new Date(round.reopenedUntil))} UTC.`
+          : "The due date passed. Payments can still arrive during the grace period."}</p>}
         {round.status === "ON_HOLD" && <p className="section-note">The grace period ended. The round is on hold.</p>}
         {round.status === "FUNDED" && <p className="section-note">All contributions are confirmed.</p>}
         {ledger.setupReason && <p className="notice notice-error" role="status">

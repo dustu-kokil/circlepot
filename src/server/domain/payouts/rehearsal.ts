@@ -3,7 +3,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { rehearsalPayout } from "../../../lib/rehearsal-payout.ts";
 import type { CircleDatabase, CircleTransaction } from "../../db/runtime.ts";
 import {
-  circles, contributions, events, jobs, ledgerPayments, members, payoutIntents, payoutRevisions, payoutVotes, roundMembers, rounds,
+  circles, contributions, events, jobs, ledgerPayments, members, payoutIntents, payoutRevisions, payoutVotes, roundMembers, rounds, wallets,
 } from "../../db/schema.ts";
 import { CircleFailure, demoDestination } from "../circles/rules.ts";
 import type { PayoutVoteInput } from "./rules.ts";
@@ -116,11 +116,36 @@ export async function closePayoutReadiness(tx: CircleTransaction, revisionId: st
   await tx.insert(events).values({ id: randomUUID(), circleId: proposal.circleId, type: "PAYOUT_BLOCKED", createdAt: now });
 }
 
+export async function reopenPayoutVote(db: CircleDatabase, userId: string, circleId: string, intentId: string, revisionNumber: number) {
+  return db.transaction(async (tx) => {
+    await tx.select({ id: payoutIntents.id }).from(payoutIntents).where(eq(payoutIntents.id, intentId)).for("update");
+    const [row] = await tx.select({ intent: payoutIntents, revision: payoutRevisions, roundStatus: rounds.status })
+      .from(payoutIntents).innerJoin(rounds, eq(rounds.id, payoutIntents.roundId))
+      .innerJoin(circles, eq(circles.id, rounds.circleId))
+      .innerJoin(payoutRevisions, and(eq(payoutRevisions.intentId, intentId), eq(payoutRevisions.number, payoutIntents.activeRevision)))
+      .where(and(eq(payoutIntents.id, intentId), eq(circles.id, circleId), eq(circles.organizerId, userId)));
+    if (!row) throw missingPayout();
+    const { intent, revision } = row;
+    if (row.roundStatus !== "FUNDED" || intent.mode !== "STELLAR" || intent.status !== "DECLINED" ||
+        intent.activeRevision !== revisionNumber || revisionNumber !== 1 || intent.paymentXdr || intent.transactionHash || intent.approvedAt) {
+      throw new CircleFailure("PAYOUT_CLOSED", "This proposal is unavailable for a fresh vote.");
+    }
+    const now = new Date();
+    await tx.insert(payoutRevisions).values({ ...revision, id: randomUUID(), number: 2, createdAt: now });
+    await tx.update(payoutIntents).set({ activeRevision: 2, status: "AWAITING_APPROVAL" }).where(eq(payoutIntents.id, intentId));
+    await tx.insert(events).values({ id: randomUUID(), circleId, actorId: userId, type: "PAYOUT_PROPOSED", createdAt: now });
+  });
+}
+
 export async function payoutRehearsalView(db: CircleDatabase, circleId: string, userId: string) {
-  const [proposal] = await db.select({ intent: payoutIntents, revision: payoutRevisions, slot: members.slot, roundNumber: rounds.number })
+  const [proposal] = await db.select({
+    intent: payoutIntents, revision: payoutRevisions, slot: members.slot, roundNumber: rounds.number,
+    issuer: wallets.assetIssuer, custodyMode: wallets.custodyMode,
+  })
     .from(rounds).innerJoin(payoutIntents, eq(payoutIntents.roundId, rounds.id))
     .innerJoin(payoutRevisions, and(eq(payoutRevisions.intentId, payoutIntents.id), eq(payoutRevisions.number, payoutIntents.activeRevision)))
     .innerJoin(members, eq(payoutIntents.recipientMemberId, members.id))
+    .leftJoin(wallets, eq(wallets.circleId, rounds.circleId))
     .where(eq(rounds.circleId, circleId)).orderBy(desc(rounds.number)).limit(1);
   if (!proposal) return null;
   const votes = await db.select({ decision: payoutVotes.decision, userId: members.userId }).from(payoutVotes)
@@ -130,6 +155,8 @@ export async function payoutRehearsalView(db: CircleDatabase, circleId: string, 
     id: proposal.intent.id, mode: proposal.intent.mode, status: proposal.intent.status, revision: proposal.revision.number,
     transactionHash: proposal.intent.transactionHash,
     roundNumber: proposal.roundNumber, recipientSlot: proposal.slot,
+    destination: proposal.intent.mode === "STELLAR" ? proposal.revision.destination : null,
+    issuer: proposal.issuer, custodyMode: proposal.custodyMode,
     gross: proposal.revision.grossAmount.toString(), fee: proposal.revision.estimatedFee.toString(),
     estimate: proposal.revision.estimatedLocal.toString(), minimum: proposal.revision.minimumLocal.toString(),
     currency: proposal.revision.currency, threshold: proposal.revision.approvalThreshold,

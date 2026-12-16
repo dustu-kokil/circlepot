@@ -45,6 +45,8 @@ The demonstration terms hash is SHA-256 of the UTF-8 JSON array `["circlepot-tes
 
 The suite runs a production build in Chromium against a scratch database on local PostgreSQL. It uses local OAuth and Stellar fixtures for sign-in, wallet ownership challenges, member enrollment, contribution reconciliation, payout approval and settlement, activity export, audit sharing, profile settings, and sign-out. It checks receipt alerts, appearance modes, and mobile navigation. The [Testnet pilot runbook](stellar-testnet-pilot.md) records the separate public-ledger verification.
 
+The web CI workflow runs this fixture suite with PostgreSQL 17. For a hosted pilot, separately verify wallet sign-in and browser signing against the public Testnet and deployed auth and scheduler. Exercise revoking an audit link, recovering a submitted payout, and the first round reopening after a missed payment.
+
 Run in a checkout with its development server stopped. The PostgreSQL login needs permission to create a scratch database. The suite creates and removes its own database and accepts a loopback database URL.
 
 ```powershell

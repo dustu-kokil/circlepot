@@ -9,7 +9,10 @@ import { roundDeadlines } from "./deadlines.ts";
 import { enqueuePayoutPreparation } from "../payouts/rehearsal.ts";
 import { demoDestination } from "../circles/rules.ts";
 
-export async function attachWallet(db: CircleDatabase, circleId: string, address: string, issuer: string, custodyReference: string) {
+export async function attachWallet(
+  db: CircleDatabase, circleId: string, address: string, issuer: string, custodyReference: string,
+  custodyMode: typeof wallets.$inferSelect.custodyMode = "SUPERVISED",
+) {
   const reference = custodyReference.trim();
   if (!isStellarAccount(address) || !isStellarAccount(issuer) || address === issuer || !reference || reference.length > 120) {
     throw new Error("Enter a valid Stellar Testnet account and a custody reference of 1 to 120 characters.");
@@ -19,7 +22,7 @@ export async function attachWallet(db: CircleDatabase, circleId: string, address
     if (!circle) throw new Error("Circle not found.");
     const [existing] = await tx.select().from(wallets).where(eq(wallets.circleId, circleId));
     if (existing) {
-      if (existing.address !== address || existing.assetIssuer !== issuer || existing.custodyReference !== reference) {
+      if (existing.address !== address || existing.assetIssuer !== issuer || existing.custodyReference !== reference || existing.custodyMode !== custodyMode) {
         throw new Error("This circle already has a different wallet binding.");
       }
       return existing.id;
@@ -29,7 +32,7 @@ export async function attachWallet(db: CircleDatabase, circleId: string, address
     if (member) throw new Error("Assign a dedicated pot account separate from the member wallets.");
     const id = randomUUID();
     const inserted = await tx.insert(wallets).values({
-      id, circleId, address, assetIssuer: issuer, custodyReference: reference, status: "VERIFYING",
+      id, circleId, address, assetIssuer: issuer, custodyReference: reference, custodyMode, status: "VERIFYING",
     }).onConflictDoNothing().returning({ id: wallets.id });
     if (inserted.length === 0) throw new Error("This wallet is already bound to another circle.");
     await tx.update(jobs).set({ runAfter: new Date(), lastError: null }).where(and(
@@ -80,6 +83,10 @@ export async function openRound(
   })));
 }
 
+export function contributionCutoff(round: typeof rounds.$inferSelect) {
+  return round.reopenedUntil ?? round.graceEndsAt;
+}
+
 function paymentOutcome(
   payment: IncomingStellarPayment, issuer: string, round: typeof rounds.$inferSelect,
   slot: (typeof roundMembers.$inferSelect & { source: string }) | undefined, paid: Set<string>,
@@ -89,7 +96,10 @@ function paymentOutcome(
   if (!slot) return "UNKNOWN_MEMO";
   if (slot.source !== demoDestination && payment.from !== slot.source) return "WRONG_SENDER";
   if (payment.amount !== slot.expectedAmount) return "WRONG_AMOUNT";
-  if (payment.closedAt < round.openedAt || payment.closedAt > round.graceEndsAt) return "OUT_OF_WINDOW";
+  const withinOriginalWindow = payment.closedAt >= round.openedAt && payment.closedAt <= round.graceEndsAt;
+  const withinReopenedWindow = round.reopenedAt && round.reopenedUntil &&
+    payment.closedAt >= round.reopenedAt && payment.closedAt <= round.reopenedUntil;
+  if (!withinOriginalWindow && !withinReopenedWindow) return "OUT_OF_WINDOW";
   if (paid.has(slot.id)) return "DUPLICATE";
   return ["OPEN", "LATE"].includes(round.status) ? "MATCHED" : "ROUND_CLOSED";
 }
@@ -131,7 +141,7 @@ export async function reconcilePage(
       await tx.update(rounds).set({ status: "FUNDED", fundedAt }).where(eq(rounds.id, round.id));
       await enqueuePayoutPreparation(tx, round.id, fundedAt);
       changes.push({ id: randomUUID(), circleId, type: "ROUND_FUNDED", createdAt: fundedAt });
-    } else if (page.drained && head.closedAt > round.graceEndsAt) {
+    } else if (page.drained && head.closedAt > contributionCutoff(round)) {
       await tx.update(rounds).set({ status: "ON_HOLD" }).where(eq(rounds.id, round.id));
       changes.push({ id: randomUUID(), circleId, type: "ROUND_HELD", createdAt: new Date() });
     } else if (round.status === "OPEN" && head.closedAt > round.dueAt) {
@@ -177,6 +187,7 @@ export async function contributionView(db: CircleDatabase, circleId: string, use
     setupReason: poll[0]?.reason ?? null,
     round: {
       number: round.number, status: round.status, dueAt: round.dueAt.toISOString(),
+      reopenedUntil: round.reopenedUntil?.toISOString() ?? null,
       address: wallet.address, issuer: wallet.assetIssuer, memberCount: claims.length,
       own: ownSlot ? { memo: ownSlot.memo, amount: ownSlot.expectedAmount.toString(), hash: ownSlot.confirmedHash,
         address: ownSlot.source === demoDestination ? null : ownSlot.source } : null,

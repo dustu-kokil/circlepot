@@ -4,11 +4,12 @@ import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 
 type Balance = { status: "ready"; xlm: string; usdc: string | null } |
-  { status: "unfunded" | "unavailable" };
+  { status: "unfunded" | "unavailable" | "rate-limited" };
 const statusText = {
   loading: "Checking balances…",
   unfunded: "Wallet needs Testnet XLM",
   unavailable: "Balances temporarily unavailable",
+  "rate-limited": "Too many balance checks. Try again in a minute.",
 };
 
 export function WalletBalances() {
@@ -21,7 +22,8 @@ export function WalletBalances() {
     async function load() {
       try {
         const response = await fetch("/api/wallet/balance", { signal });
-        const balance = response.ok ? await response.json() as Balance : { status: "unavailable" as const };
+        const balance = response.ok ? await response.json() as Balance
+          : { status: response.status === 429 ? "rate-limited" as const : "unavailable" as const };
         if (!controller.signal.aborted) setResult(balance);
       } catch {
         if (!controller.signal.aborted) setResult({ status: "unavailable" });

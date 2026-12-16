@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, lte, or } from "drizzle-orm";
 import type { CircleDatabase, CircleTransaction } from "../../db/runtime.ts";
-import { jobs } from "../../db/schema.ts";
+import { jobs, members } from "../../db/schema.ts";
 import { HorizonFailure, type StellarReader } from "../../integrations/stellar/horizon.ts";
 import { closePayoutReadiness, payoutReadinessJob, preparePayoutJob, preparePayoutRehearsal, settlementDisabled } from "../payouts/rehearsal.ts";
 import { activateWallet, provisioningTarget, reconcilePage } from "./ledger.ts";
@@ -44,6 +44,13 @@ async function planJob(db: CircleDatabase, stellar: StellarReader, job: Job, sig
     const { id, address, assetIssuer } = target.wallet;
     const inspected = await stellar.inspectWallet(address, assetIssuer, target.circle.contribution * BigInt(target.circle.memberCount), signal);
     if (!inspected.ready) return { done: false, reason: inspected.code };
+    if (target.wallet.custodyMode === "MEMBER_MULTISIG") {
+      const joined = await db.select({ address: members.destination }).from(members).where(eq(members.circleId, job.targetId));
+      if (joined.length !== target.circle.memberCount ||
+          !await stellar.hasMemberQuorum?.(address, joined.map((member) => member.address), target.circle.approvalThreshold, signal)) {
+        return { done: false, reason: "POT_QUORUM_NOT_READY" };
+      }
+    }
     return { done: true, write: (tx) => activateWallet(tx, job.targetId, id, inspected, new Date()) };
   }
 
