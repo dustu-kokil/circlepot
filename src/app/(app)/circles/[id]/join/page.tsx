@@ -18,10 +18,7 @@ export default async function JoinCirclePage({ params, searchParams }: {
   const userId = await requirePageUser(invitePath(id, token.data));
   const service = circleService();
 
-  const joined = await service.detail(userId, id).catch((error: unknown) => {
-    if (error instanceof CircleFailure && error.code === "NOT_FOUND") return null;
-    throw error;
-  });
+  const joined = await service.membership(userId, id);
   if (joined) redirect(`/circles/${id}`);
 
   const circle = await service.previewInvite(id, token.data).catch((error: unknown) => {

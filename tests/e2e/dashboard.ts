@@ -5,7 +5,7 @@ import { Keypair, Networks, Transaction, TransactionBuilder } from "@stellar/ste
 import { createServer } from "node:http";
 import { chromium, type Page } from "playwright-core";
 import { eq, sql } from "drizzle-orm";
-import { circles, contributions, events, payoutIntents, profiles, requestLimits, walletIdentities } from "../../src/server/db/schema.ts";
+import { circles, contributions, events, ledgerPayments, payoutIntents, profiles, requestLimits, stellarRefunds, walletIdentities } from "../../src/server/db/schema.ts";
 import { createTestDatabase, listen, startTestApp, startTestAuth, stopHttp, testPerson } from "./local-fixtures.ts";
 import { testLedger } from "./test-ledger.ts";
 
@@ -364,7 +364,14 @@ try {
   await expectAlert(member, "Invitation unavailable", "error");
   await open(member, invite.pathname + invite.search);
   await member.getByRole("checkbox", { name: /use my verified Stellar/i }).check();
+  await member.route(`**/api${circlePath}/join`, async (route) => {
+    assert.equal((await route.fetch()).status(), 200);
+    await route.abort();
+  }, { times: 1 });
+  await member.route(`**/api${circlePath}?view=progress`, (route) => route.fulfill({ status: 503 }), { times: 1 });
   await member.getByRole("button", { name: "Accept terms and join" }).click();
+  await expectAlert(member, "Circle action failed", "error");
+  await member.getByRole("button", { name: "Check status", exact: true }).click();
   await expectAlert(member, "Joined the circle", "success");
   await member.waitForURL(origin + circlePath);
   await signIn(third, 2, invite.pathname + invite.search);
@@ -376,11 +383,17 @@ try {
   await third.waitForURL(origin + circlePath);
   await signIn(observer, 3);
   assert.equal((await observer.request.get(origin + "/api/circles/" + circleId)).status(), 404);
+  assert.equal((await observer.request.get(origin + "/api" + circlePath + "?view=progress")).status(), 404);
   assert.equal((await member.request.post(origin + "/api/circles/" + circleId + "/start", { data: {}, headers: { Origin: origin } })).status(), 404);
   await open(admin, circlePath);
+  await admin.route(`**/api${circlePath}/start`, async (route) => {
+    assert.equal((await route.fetch()).status(), 202);
+    await route.abort();
+  }, { times: 1 });
   await admin.getByRole("button", { name: "Start circle" }).click();
   await expectAlert(admin, "Circle started", "success");
   await admin.getByRole("heading", { name: "Testnet wallet setup" }).waitFor();
+  assert.equal(await admin.getByRole("link", { name: /open testnet pot setup instructions/i }).getAttribute("href"), "/guide#testnet-pot-setup");
   console.log("PASS invalid circle inputs, invites and rotation, three member sessions, and organizer permissions");
 
   await stellar.attach(circleId);
@@ -487,6 +500,20 @@ try {
   await admin.unroute("**/api/activity/export?*");
   await open(admin, "/activity?type=Refund");
   await admin.getByRole("heading", { name: "No activity found" }).waitFor();
+  const [unmatched] = await fixture.db.select().from(ledgerPayments).where(eq(ledgerPayments.outcome, "WRONG_AMOUNT"));
+  const refundHash = "e".repeat(64);
+  const now = new Date();
+  await fixture.db.insert(stellarRefunds).values({
+    id: randomUUID(), paymentId: unmatched.id, walletId: unmatched.walletId, status: "SETTLED", transactionHash: refundHash,
+    paymentXdr: "fixture", createdAt: now, settledAt: now, expiresAt: new Date(now.getTime() + 60_000),
+  });
+  await open(admin, "/activity?type=Refund");
+  await admin.getByRole("row").filter({ hasText: "Confirmed" }).getByRole("link", { name: "Stellar transaction" }).waitFor();
+  assert.equal(await admin.locator("tbody tr").count(), 1);
+  const refundExport = await admin.request.get(origin + "/api/activity/export?type=Refund");
+  assert.equal(refundExport.status(), 200);
+  assert.ok((await refundExport.text()).includes(`https://stellar.expert/explorer/testnet/tx/${refundHash}`));
+  assert.ok(!(await (await observer.request.get(origin + "/api/activity/export?type=Refund")).text()).includes(refundHash));
   await fixture.db.insert(events).values(Array.from({ length: 16 }, (_, index) => ({
     id: randomUUID(), circleId, type: "PAYOUT_DECLINED" as const, createdAt: new Date(Date.now() - index * 1_000),
   })));
@@ -601,6 +628,22 @@ try {
     cards.map((card) => ({ x: card.getBoundingClientRect().x, right: card.getBoundingClientRect().right })));
   assert.ok(mobileCards.length === 6 && mobileCards.every(({ x, right }) => x >= 0 && right <= 320));
   assert.equal(await third.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+
+  await open(admin, "/circles/new");
+  const retryName = "Interrupted creation";
+  await admin.getByRole("textbox", { name: "Circle name" }).fill(retryName);
+  await admin.getByRole("checkbox", { name: /use my verified Stellar/i }).check();
+  await admin.route("**/api/circles/*?view=progress", (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await admin.route("**/api/circles", async (route) => {
+    assert.equal((await route.fetch()).status(), 201);
+    await route.abort();
+  }, { times: 1 });
+  await admin.getByRole("button", { name: "Create circle" }).click();
+  await expectAlert(admin, "Circle action failed", "error");
+  await admin.getByRole("button", { name: "Create circle" }).click();
+  await expectAlert(admin, "Circle created", "success");
+  await admin.getByText("Open your circle to generate an invitation for the remaining slots.").waitFor();
+  assert.equal((await fixture.db.select().from(circles).where(eq(circles.name, retryName))).length, 1);
 
   await open(admin, "/profile?tab=security");
   auth.failLogout(true);

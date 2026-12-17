@@ -189,7 +189,8 @@ export async function contributionView(db: CircleDatabase, circleId: string, use
   const [wallet] = await db.select().from(wallets).where(eq(wallets.circleId, circleId));
   if (!wallet || wallet.status !== "READY") {
     const [job] = await db.select({ reason: jobs.lastError }).from(jobs).where(eq(jobs.businessKey, `provision-wallet:${circleId}`));
-    return { setupReason: job?.reason ?? null, round: null };
+    if (!wallet && job) return { setupReason: "AWAITING_WALLET", round: null };
+    return { setupReason: job?.reason === "AWAITING_WALLET" ? null : job?.reason ?? null, round: null };
   }
   const [round] = await db.select().from(rounds).where(eq(rounds.circleId, circleId)).orderBy(desc(rounds.number)).limit(1);
   if (!round) return { setupReason: null, round: null };

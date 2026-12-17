@@ -11,6 +11,13 @@ import type { CircleService } from "./service";
 
 type Handler = (service: CircleService, userId: string) => unknown | Promise<unknown>;
 const headers = { "Cache-Control": "private, no-store" };
+const databaseTimeoutCodes = new Set(["CONNECT_TIMEOUT", "QUERY_TIMEOUT", "QUEUE_TIMEOUT", "57014"]);
+
+function databaseTimeout(error: unknown) {
+  const source = error instanceof Error ? error.cause ?? error : error;
+  return typeof source === "object" && source !== null && "code" in source &&
+    typeof source.code === "string" && databaseTimeoutCodes.has(source.code) ? source.code : null;
+}
 
 export class RequestError extends Error {
   readonly code: string;
@@ -84,6 +91,12 @@ async function withUser(handler: Handler, status: number) {
         message: historyGap ? "Stellar history is incomplete. Ask the organizer to reconcile the existing payment."
           : "Stellar Testnet is temporarily unavailable. Check your payment status before trying again.",
       }, { status: 503, headers });
+    }
+    const timeout = databaseTimeout(error);
+    if (timeout) {
+      console.error("CirclePot workspace database timed out", timeout);
+      return NextResponse.json({ message: "The workspace took too long to respond. Check status before retrying.", code: "WORKSPACE_TIMEOUT" },
+        { status: 503, headers });
     }
     console.error("CirclePot workspace request failed", error instanceof Error ? error.name : "UnknownError");
     return NextResponse.json({ message: "The workspace could not complete that request.", code: "INTERNAL_ERROR" }, { status: 500, headers });

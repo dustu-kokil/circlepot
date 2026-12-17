@@ -11,7 +11,14 @@ export function databaseTls(hostname: string) {
   return { rejectUnauthorized: true };
 }
 
-export function connectPostgres(url: string, options: { max: number; connect_timeout?: number; idle_timeout?: number }) {
+export function connectPostgres(url: string, options: {
+  max: number;
+  connect_timeout?: number;
+  idle_timeout?: number;
+  max_pipeline?: number;
+  query_timeout?: number;
+  queue_timeout?: number;
+}) {
   const target = new URL(url);
   if (!["postgres:", "postgresql:"].includes(target.protocol) || !target.hostname || target.hostname.includes(",") ||
       target.searchParams.has("host")) {

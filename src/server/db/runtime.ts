@@ -8,7 +8,10 @@ export type CircleTransaction = Parameters<Parameters<CircleDatabase["transactio
 
 export function openDatabase(url = process.env.DATABASE_URL) {
   if (!url) throw new Error("DATABASE_URL is required.");
-  const connection = connectPostgres(url, { max: 3, connect_timeout: 5, idle_timeout: 20 });
+  // Keep queries concurrent across connections without pipelining them through the transaction pooler.
+  const connection = connectPostgres(url, {
+    max: 3, max_pipeline: 1, connect_timeout: 5, idle_timeout: 20, query_timeout: 8, queue_timeout: 5,
+  });
   return { db: drizzle(connection, { schema }), close: () => connection.end() };
 }
 
