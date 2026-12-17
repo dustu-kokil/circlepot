@@ -145,10 +145,11 @@ async function verifyTestWallet(page: Page) {
 
 async function checkWalletBanner(page: Page) {
   let releaseBalance: () => void = () => {};
+  let usdc: string | null = "42.00";
   const delayed = new Promise<void>((resolve) => { releaseBalance = resolve; });
   await page.route("**/api/wallet/balance", async (route) => {
     await delayed;
-    await route.fulfill({ json: { status: "ready", xlm: "10.50", usdc: "42.00" } });
+    await route.fulfill({ json: { status: "ready", xlm: "10.50", usdc } });
   });
   try {
     await page.goto(origin + "/circles", { waitUntil: "domcontentloaded" });
@@ -160,6 +161,9 @@ async function checkWalletBanner(page: Page) {
     await wallet.getByText("42.00", { exact: true }).waitFor();
     await wallet.getByText("10.50", { exact: true }).waitFor();
     assert.match(await wallet.getByRole("link", { name: /View Stellar Testnet account/ }).getAttribute("href") ?? "", /\/explorer\/testnet\/account\/G[A-Z2-7]{55}$/);
+    usdc = null;
+    await wallet.getByRole("button", { name: "Refresh wallet balances" }).click();
+    assert.equal(await wallet.getByRole("link", { name: "Set up Testnet USDC" }).getAttribute("href"), "/guide#testnet-usdc");
   } finally {
     releaseBalance();
     await page.unroute("**/api/wallet/balance");
@@ -492,6 +496,14 @@ try {
   await admin.getByRole("heading", { name: "My circles", exact: true }).waitFor();
   await admin.getByRole("link", { name: /E2E savings circle/ }).click();
   await admin.getByRole("heading", { name: "Round 2 contributions" }).waitFor();
+  await fixture.db.transaction(async (tx) => {
+    await tx.execute(sql`lock table circlepot.stellar_refunds in access exclusive mode`);
+    await admin.goto(origin + circlePath, { waitUntil: "commit" });
+    await admin.getByRole("heading", { name: "E2E savings circle", exact: true }).waitFor();
+    await admin.getByRole("heading", { name: "Circle terms", exact: true }).waitFor();
+    await admin.getByText("Loading rounds, members, and activity…", { exact: true }).waitFor();
+  });
+  await admin.getByRole("heading", { name: "Round 2 contributions" }).waitFor();
   console.log("PASS verified wallets, invalid and confirmed transfers, receipt links, reconciliation replay, quorum, and payout settlement");
 
   await open(admin, "/activity");
@@ -623,6 +635,15 @@ try {
   await observer.getByRole("heading", { name: "System status." }).waitFor();
   await open(observer, "/walkthrough");
   await observer.getByRole("heading", { name: "Your first savings circle." }).waitFor();
+  assert.equal(await observer.getByRole("link", { name: "Get Varial" }).getAttribute("href"), "https://varialwallet.com/");
+  assert.equal(await observer.getByRole("link", { name: "Open Albedo" }).getAttribute("href"), "https://albedo.link/");
+  await observer.getByRole("link", { name: "Set up test tokens" }).click();
+  await observer.waitForURL(/#testnet-usdc$/);
+  const observerViewport = observer.viewportSize();
+  assert.ok(observerViewport);
+  await observer.setViewportSize({ width: 320, height: 760 });
+  assert.equal(await observer.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await observer.setViewportSize(observerViewport);
   for (const [path, title] of [["/circles", "My circles"], ["/approvals", "Approvals"], ["/activity", "Activity"], ["/explore", "Explore circles"], ["/profile", "Profile"]]) {
     await open(third, path);
     await third.getByRole("heading", { name: title, level: 1, exact: true }).waitFor();

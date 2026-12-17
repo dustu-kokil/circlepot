@@ -7,6 +7,7 @@ import { AppBrand } from "@/components/app-brand";
 import { ThemeSelect } from "@/components/theme-select";
 import { WorkspaceNav } from "@/components/workspace-nav";
 import { WorkspaceWalletBanner } from "@/components/workspace-wallet-banner";
+import { LoadingSkeleton } from "@/components/loading-skeleton";
 import { signOut } from "@/app/sign-in/actions";
 import { currentUserId } from "@/server/auth/session";
 import { getPendingApprovalsCount } from "@/server/db/workspace";
@@ -75,7 +76,7 @@ async function SignedInWorkspace({ children }: { children: ReactNode }) {
           </div>
         </header>
         <main id="workspace-content" className="desk-main">
-          <Suspense fallback={<section className="wallet-banner" role="status">Checking wallet…</section>}>
+          <Suspense fallback={<section className="wallet-banner"><LoadingSkeleton label="Checking wallet…" layout="field" /></section>}>
             <WorkspaceWalletBanner userId={userId} />
           </Suspense>
           {children}

@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
+import { Suspense } from "react";
 import { PayoutVoteActions } from "@/components/payout-vote-actions";
 import { StellarPayoutTerms } from "@/components/stellar-payout-terms";
 import { WorkspaceEmpty, WorkspaceHeading, WorkspaceTabs } from "@/components/workspace-ui";
+import { LoadingSkeleton } from "@/components/loading-skeleton";
 import { formatUsdc } from "@/lib/stellar-amount";
 import { testnetTransactionUrl } from "@/lib/testnet-links";
 import { requirePageUser } from "@/server/auth/session";
@@ -17,6 +19,18 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
   const userId = await requirePageUser("/approvals");
   const { tab: requested } = await searchParams;
   const selected = tabs.find(({ id }) => id === requested)?.id ?? tabs[0].id;
+  return (
+    <>
+      <WorkspaceHeading title="Approvals" description="Review payout terms and record your vote." />
+      <WorkspaceTabs path="/approvals" selected={selected} tabs={tabs} />
+      <Suspense key={selected} fallback={<LoadingSkeleton label="Loading approvals…" layout="rows" />}>
+        <ApprovalList userId={userId} selected={selected} />
+      </Suspense>
+    </>
+  );
+}
+
+async function ApprovalList({ userId, selected }: { userId: string; selected: typeof tabs[number]["id"] }) {
   const rows = (await getWorkspaceApprovals(userId)).filter((row) => {
     if (selected === "waiting") return isWaitingForMyVote(row);
     if (selected === "approved") return row.ownVote === "APPROVE";
@@ -24,8 +38,6 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
   });
   return (
     <>
-      <WorkspaceHeading title="Approvals" description="Review payout terms and record your vote." />
-      <WorkspaceTabs path="/approvals" selected={selected} tabs={tabs} />
       {rows.length ? <div className="workspace-stack">
         {rows.map((row) => <article className="desk-panel workspace-approval" key={row.id}>
           <div><h2>{row.circle}</h2><p>Round {row.round} · Recipient in slot {row.winnerSlot}</p></div>

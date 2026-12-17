@@ -1,6 +1,7 @@
 import { ArrowUpRight, Check, Calendar, ListChecks, ShieldCheck, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { FeedbackForm } from "@/components/feedback-form";
 import { PayoutVoteActions } from "@/components/payout-vote-actions";
 import { StellarPayoutTerms } from "@/components/stellar-payout-terms";
@@ -8,11 +9,13 @@ import { reopenContributionAction, reopenPayoutVoteAction, updateAuditVisibility
 import { CircleOrganizerActions, CircleWalletUpdate } from "@/components/circle-forms";
 import { ContributionPanel } from "@/components/contribution-panel";
 import { BackToCircles } from "@/components/workspace-ui";
+import { LoadingSkeleton } from "@/components/loading-skeleton";
 import { formatUsdc } from "@/lib/stellar-amount";
 import { testnetTransactionUrl } from "@/lib/testnet-links";
 import { requirePageUser } from "@/server/auth/session";
 import { circleService } from "@/server/db/circles";
 import { CircleFailure, circleIdSchema } from "@/server/domain/circles/rules";
+import type { CircleService } from "@/server/domain/circles/service";
 
 const eventLabels = {
   CIRCLE_CREATED: "Circle created",
@@ -41,18 +44,19 @@ const statusLabels = {
   CANCELLED: "Cancelled",
 };
 const shortDate = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
+type CircleView = Awaited<ReturnType<CircleService["openDetail"]>>;
+type CircleDetails = ReturnType<CircleView["load"]>;
 
 export default async function CirclePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!circleIdSchema.safeParse(id).success) notFound();
   const userId = await requirePageUser(`/circles/${id}`);
-  const circle = await circleService().detail(userId, id).catch((error: unknown) => {
+  const view = await circleService().openDetail(userId, id).catch((error: unknown) => {
     if (error instanceof CircleFailure && error.code === "NOT_FOUND") notFound();
     throw error;
   });
-  const isFull = circle.members.length === circle.memberCount;
-  const round = circle.ledger.round;
-  const proposal = circle.payout?.roundNumber === round?.number ? circle.payout : null;
+  const circle = view.summary;
+  const details = view.load();
 
   return (
     <>
@@ -76,8 +80,31 @@ export default async function CirclePage({ params }: { params: Promise<{ id: str
             <div><dt>Time zone</dt><dd>{circle.timeZone}</dd></div>
           </dl>
           {circle.status === "PROVISIONING" && <p className="section-note">Terms and destinations are locked. Contributions open after the testnet wallet is ready.</p>}
-          {circle.isOrganizer && circle.status === "FORMING" && <CircleOrganizerActions circleId={id} isFull={isFull} />}
+          {circle.isOrganizer && circle.status === "FORMING" && (
+            <Suspense fallback={<LoadingSkeleton label="Checking member slots…" layout="field" />}>
+              <CircleFormation circleId={id} memberCount={circle.memberCount} details={details} />
+            </Suspense>
+          )}
         </section>
+        <Suspense fallback={<LoadingSkeleton label="Loading rounds, members, and activity…" />}>
+          <CircleDetailsBody summary={circle} details={details} />
+        </Suspense>
+      </div>
+    </>
+  );
+}
+
+async function CircleFormation({ circleId, memberCount, details }: { circleId: string; memberCount: number; details: CircleDetails }) {
+  return <CircleOrganizerActions circleId={circleId} isFull={(await details).members.length === memberCount} />;
+}
+
+async function CircleDetailsBody({ summary, details }: { summary: CircleView["summary"]; details: CircleDetails }) {
+  const circle = { ...summary, ...await details };
+  const id = circle.id;
+  const round = circle.ledger.round;
+  const proposal = circle.payout?.roundNumber === round?.number ? circle.payout : null;
+  return (
+    <>
         {["PROVISIONING", "ACTIVE", "COMPLETED", "CANCELLED"].includes(circle.status) && <ContributionPanel key={id} circleId={id} ledger={circle.ledger}
           payoutStatus={circle.payout?.status} payoutHash={circle.payout?.transactionHash} isOrganizer={circle.isOrganizer}
           closedForRecovery={circle.status === "CANCELLED"} />}
@@ -160,7 +187,6 @@ export default async function CirclePage({ params }: { params: Promise<{ id: str
             {circle.events.map((event) => <li key={event.id}><span><strong>{eventLabels[event.type]}</strong><small>{shortDate.format(new Date(event.createdAt))}</small></span></li>)}
           </ul>
         </section>
-      </div>
     </>
   );
 }

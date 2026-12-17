@@ -3,6 +3,7 @@ import { Bell, IdCard, ShieldCheck, UserRound, Wallet, type LucideIcon } from "l
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
+import { LoadingSkeleton } from "@/components/loading-skeleton";
 import { StellarWallet } from "@/components/stellar-wallet";
 import { FeedbackForm } from "@/components/feedback-form";
 import { ProfileDetailsForm } from "@/components/profile-details-form";
@@ -90,16 +91,16 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
     <>
       <header className="profile-hero">
         <div><h1>Profile</h1><p>Manage your personal details and account settings.</p></div>
-        <Suspense fallback={<p role="status">Loading savings totals…</p>}><ProfileTotals overview={overview} /></Suspense>
+        <Suspense fallback={<LoadingSkeleton label="Loading savings totals…" layout="field" />}><ProfileTotals overview={overview} /></Suspense>
       </header>
       <div className="profile-grid">
         <div className="profile-column">
           <ProfileCard id="personal" title="Personal information" icon={UserRound}>
-            <Suspense fallback={<p role="status">Loading contact details…</p>}><PersonalDetails profile={profile} github={github} /></Suspense>
+            <Suspense fallback={<LoadingSkeleton label="Loading contact details…" layout="form" />}><PersonalDetails profile={profile} github={github} /></Suspense>
           </ProfileCard>
           <ProfileCard id="wallet" title="Stellar Testnet wallet" icon={Wallet}>
             <p>Manage the wallet you use for circle contributions and payouts. Started circles keep their locked wallet address.</p>
-            <Suspense fallback={<p role="status">Checking wallet…</p>}><ProfileWallet userId={userId} /></Suspense>
+            <Suspense fallback={<LoadingSkeleton label="Checking wallet…" layout="field" />}><ProfileWallet userId={userId} /></Suspense>
           </ProfileCard>
           <ProfileCard id="security" title="Security" icon={ShieldCheck}>
             <div className="profile-session"><span>Current session</span><strong>{github ? "GitHub session" : "Stellar wallet session"}</strong></div>
@@ -120,7 +121,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
             <p>Know Your Customer (KYC) verification will be available here.</p>
           </ProfileCard>
           <ProfileCard id="passport" title="Savings passport" icon={IdCard}>
-            <Suspense fallback={<p role="status">Loading savings record…</p>}><PassportTotals overview={overview} /></Suspense>
+            <Suspense fallback={<LoadingSkeleton label="Loading savings record…" layout="field" />}><PassportTotals overview={overview} /></Suspense>
             <p>Share a summary of your confirmed Testnet contributions. Your name and email stay private.</p>
             {passport && <Link className="site-text-link" href={passport}>Open shareable passport</Link>}
             <FeedbackForm action={changePassport}>

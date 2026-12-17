@@ -113,26 +113,36 @@ export class CircleService {
   }
 
   async detail(userId: string, circleId: string) {
+    const view = await this.openDetail(userId, circleId);
+    return { ...view.summary, ...await view.load() };
+  }
+
+  async openDetail(userId: string, circleId: string) {
     const [access] = await this.db.select({ circle: circles }).from(members)
       .innerJoin(circles, eq(members.circleId, circles.id))
       .where(and(eq(members.userId, userId), eq(circles.id, circleId)));
     if (!access) throw missingCircle();
-    const isOrganizer = access.circle.organizerId === userId;
+    const { circle } = access;
+    const isOrganizer = circle.organizerId === userId;
+    return {
+      summary: { ...circleTerms(circle), auditSlug: circle.auditShared ? circle.auditSlug : null, auditListed: circle.auditListed, isOrganizer },
+      load: () => this.loadDetail(userId, circle, isOrganizer),
+    };
+  }
+
+  private async loadDetail(userId: string, circle: Circle, isOrganizer: boolean) {
+    const circleId = circle.id;
     const [people, recent, ledger, payout] = await Promise.all([
       this.db.select({ slot: members.slot, userId: members.userId, lockedAt: members.destinationLockedAt, destination: members.destination })
         .from(members).where(eq(members.circleId, circleId)).orderBy(asc(members.slot)),
       this.db.select({ id: events.id, type: events.type, createdAt: events.createdAt })
         .from(events).where(eq(events.circleId, circleId)).orderBy(desc(events.createdAt), desc(events.id)).limit(15),
-      contributionView(this.db, circleId, userId, isOrganizer),
-      payoutRehearsalView(this.db, circleId, userId),
+      circle.status === "FORMING" ? { setupReason: null, round: null } : contributionView(this.db, circleId, userId, isOrganizer),
+      circle.status === "FORMING" || circle.status === "PROVISIONING" ? null : payoutRehearsalView(this.db, circleId, userId),
     ]);
     return {
-      ...circleTerms(access.circle),
-      auditSlug: access.circle.auditShared ? access.circle.auditSlug : null,
-      auditListed: access.circle.auditListed,
-      isOrganizer,
       members: people.map(({ slot, userId: memberId, lockedAt, destination }) => ({
-        slot, isYou: memberId === userId, isOrganizer: memberId === access.circle.organizerId,
+        slot, isYou: memberId === userId, isOrganizer: memberId === circle.organizerId,
         destinationLocked: lockedAt !== null,
         walletVerified: destination !== demoDestination,
       })),

@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { ArrowRight, CircleDot } from "lucide-react";
+import { Suspense } from "react";
 import { WorkspaceEmpty, WorkspaceHeading } from "@/components/workspace-ui";
+import { LoadingSkeleton } from "@/components/loading-skeleton";
 import { formatUsdc } from "@/lib/stellar-amount";
 import { requirePageUser } from "@/server/auth/session";
 import { database } from "@/server/db/runtime";
@@ -8,10 +10,20 @@ import { discoverCircles } from "@/server/domain/workspace/discovery";
 
 export default async function ExplorePage() {
   await requirePageUser("/explore");
-  const { results, active, moved, payouts } = await discoverCircles(database());
   return (
     <>
       <WorkspaceHeading title="Explore circles" description="Browse public Testnet audits shared by circle organizers." />
+      <Suspense fallback={<LoadingSkeleton label="Loading public circles…" layout="grid" />}>
+        <PublicCircles />
+      </Suspense>
+    </>
+  );
+}
+
+async function PublicCircles() {
+  const { results, active, moved, payouts } = await discoverCircles(database());
+  return (
+    <>
       <dl className="desk-metrics">
         <div><dt>Verified payouts</dt><dd>{payouts}</dd></div>
         <div><dt>Confirmed test USDC</dt><dd>{formatUsdc(moved)} USDC</dd></div>

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { WorkspaceEmpty, WorkspaceHeading } from "@/components/workspace-ui";
 import { WorkspaceLinkIcon } from "@/components/workspace-link-icon";
+import { LoadingSkeleton } from "@/components/loading-skeleton";
 import { formatUsdc } from "@/lib/stellar-amount";
 import { requirePageUser } from "@/server/auth/session";
 import { getPendingApprovalsCount, getWorkspaceOverview } from "@/server/db/workspace";
@@ -40,6 +41,17 @@ async function PendingActions({ pending, due }: { pending: Promise<number | null
 export default async function CirclesPage() {
   const userId = await requirePageUser("/circles");
   const pending = getPendingApprovalsCount(userId).catch(() => null);
+  return (
+    <>
+      <WorkspaceHeading title="My circles" description="Track your contributions, approvals, and active rounds." action={createLink} />
+      <Suspense fallback={<LoadingSkeleton label="Loading your circles…" layout="grid" />}>
+        <CircleOverview userId={userId} pending={pending} />
+      </Suspense>
+    </>
+  );
+}
+
+async function CircleOverview({ userId, pending }: { userId: string; pending: Promise<number | null> }) {
   const circles = await getWorkspaceOverview(userId);
   const { saved, contributions, onTime } = workspaceTotals(circles);
   const due = circles.filter((circle) => ["OPEN", "LATE"].includes(circle.round_status ?? "") && !circle.my_payment);
@@ -51,7 +63,6 @@ export default async function CirclesPage() {
   ];
   return (
     <>
-      <WorkspaceHeading title="My circles" description="Track your contributions, approvals, and active rounds." action={createLink} />
       <dl className="desk-metrics">
         {metrics.map(({ icon: Icon, label, value, note }) => (
           <div key={label}><dt><Icon size={17} aria-hidden="true" /> {label}</dt><dd>{value}</dd>{note && <dd className="metric-note">{note}</dd>}</div>

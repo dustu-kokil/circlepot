@@ -1,6 +1,8 @@
 import { eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { PublicFrame } from "@/components/public-frame";
+import { LoadingSkeleton } from "@/components/loading-skeleton";
 import { formatUsdc } from "@/lib/stellar-amount";
 import { database } from "@/server/db/runtime";
 import { profiles } from "@/server/db/schema";
@@ -15,15 +17,23 @@ export default async function PassportPage({ params }: { params: Promise<{ token
   const db = database();
   const [profile] = await db.select({ userId: profiles.userId }).from(profiles).where(eq(profiles.passportSlug, token));
   if (!profile) notFound();
-  const totals = workspaceTotals(await workspaceOverview(db, profile.userId));
   return (
     <PublicFrame>
       <div className="site-intro"><p className="site-network"><span /> Stellar Testnet</p><h1>Savings passport</h1><p>A member-shared summary of confirmed Testnet contributions.</p></div>
+      <Suspense fallback={<LoadingSkeleton label="Loading savings totals…" layout="grid" />}>
+        <PassportMetrics userId={profile.userId} />
+      </Suspense>
+    </PublicFrame>
+  );
+}
+
+async function PassportMetrics({ userId }: { userId: string }) {
+  const totals = workspaceTotals(await workspaceOverview(database(), userId));
+  return (
       <dl className="desk-metrics">
         <div><dt>Circles completed</dt><dd>{totals.completed}</dd></div>
         <div><dt>On-time payments</dt><dd>{totals.contributions > 0 ? `${Math.round(totals.onTime * 100 / totals.contributions)}%` : "—"}</dd></div>
         <div><dt>Total saved</dt><dd>{formatUsdc(totals.saved)} USDC</dd></div>
       </dl>
-    </PublicFrame>
   );
 }

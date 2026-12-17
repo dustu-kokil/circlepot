@@ -1,10 +1,12 @@
 import { ArrowLeft, ArrowUpRight, ListChecks } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { AppBrand } from "@/components/app-brand";
+import { LoadingSkeleton } from "@/components/loading-skeleton";
 import { formatUsdc } from "@/lib/stellar-amount";
 import { database } from "@/server/db/runtime";
-import { auditSlugSchema, publicTestnetAudit, readAuditCursor } from "@/server/domain/audit/public-audit";
+import { auditSlugSchema, openPublicTestnetAudit, readAuditCursor } from "@/server/domain/audit/public-audit";
 
 const dateTime = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
 const milestoneText = {
@@ -30,12 +32,12 @@ export async function TestnetAudit({ params, searchParams, listedPath }: {
   if (!auditSlugSchema.safeParse(slug).success || !process.env.DATABASE_URL) notFound();
   const before = query.before === undefined ? undefined : readAuditCursor(query.before);
   if (before === null) notFound();
-  const audit = await publicTestnetAudit(database(), slug, before);
-  if (!audit) notFound();
+  const view = await openPublicTestnetAudit(database(), slug, before);
+  if (!view) notFound();
 
   return (
     <main className="standalone">
-      <div className="standalone-bar"><AppBrand /><Link className="button button-secondary" href="/"><ArrowLeft size={16} /> Dashboard</Link></div>
+      <div className="standalone-bar"><AppBrand /><Link className="button button-secondary" href="/"><ArrowLeft size={16} /> Home</Link></div>
       <div className="standalone-heading">
         <span className="badge badge-status">Stellar Testnet</span>
         <h1>Public circle audit</h1>
@@ -43,6 +45,21 @@ export async function TestnetAudit({ params, searchParams, listedPath }: {
       </div>
       <section className="card" aria-labelledby="evidence-title">
         <div className="section-heading"><span className="tile-icon"><ListChecks size={20} /></span><div><h2 id="evidence-title">Activity record</h2><p>Latest events first · Times in UTC</p></div></div>
+        <Suspense fallback={<LoadingSkeleton label="Loading audit receipts…" layout="rows" />}>
+          <AuditEvidence audit={view.load()} path={listedPath ?? "/audit/testnet/" + slug} />
+        </Suspense>
+      </section>
+      <Link className="button button-secondary audit-next" href="/proof">View Soroban approval demonstration <ArrowUpRight size={14} /></Link>
+    </main>
+  );
+}
+
+type AuditData = ReturnType<NonNullable<Awaited<ReturnType<typeof openPublicTestnetAudit>>>["load"]>;
+
+async function AuditEvidence({ audit: evidence, path }: { audit: AuditData; path: string }) {
+  const audit = await evidence;
+  return (
+    <>
         {audit.evidence.length === 0 ? <p className="workspace-description">The circle has no public evidence yet.</p> : (
           <ol className="event-list audit-events">
             {audit.evidence.map((entry, index) => (
@@ -63,9 +80,7 @@ export async function TestnetAudit({ params, searchParams, listedPath }: {
             ))}
           </ol>
         )}
-        {audit.next && <Link className="button button-secondary audit-next" href={`${listedPath ?? "/audit/testnet/" + slug}?before=${audit.next}`}>Older activity</Link>}
-      </section>
-      <Link className="button button-secondary audit-next" href="/proof">View Soroban approval demonstration <ArrowUpRight size={14} /></Link>
-    </main>
+        {audit.next && <Link className="button button-secondary audit-next" href={`${path}?before=${audit.next}`}>Older activity</Link>}
+    </>
   );
 }
