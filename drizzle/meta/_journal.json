@@ -12,6 +12,7 @@
     { "idx": 7, "version": "7", "when": 1796860807000, "tag": "0007_wallet_auth", "breakpoints": true },
     { "idx": 8, "version": "7", "when": 1796860808000, "tag": "0008_profile_details", "breakpoints": true },
     { "idx": 9, "version": "7", "when": 1796860809000, "tag": "0009_request_limits", "breakpoints": true },
-    { "idx": 10, "version": "7", "when": 1796860810000, "tag": "0010_pilot_safety", "breakpoints": true }
+    { "idx": 10, "version": "7", "when": 1796860810000, "tag": "0010_pilot_safety", "breakpoints": true },
+    { "idx": 11, "version": "7", "when": 1796860811000, "tag": "0011_stellar_recovery", "breakpoints": true }
   ]
 }

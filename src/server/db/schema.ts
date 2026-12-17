@@ -66,6 +66,8 @@ export const circles = privateSchema.table("circles", {
   mode: text("mode", { enum: ["TESTNET"] }).notNull(),
   createdAt: clock("created_at").notNull(),
   startedAt: clock("started_at"),
+  cancelledAt: clock("cancelled_at"),
+  recoveryReason: text("recovery_reason", { enum: ["MISSED_CONTRIBUTION", "DECLINED_PAYOUT", "CUSTODY_LOSS"] }),
 });
 
 export const members = privateSchema.table("members", {
@@ -100,6 +102,7 @@ export const events = privateSchema.table("events", {
   type: text("type", { enum: [
     "CIRCLE_CREATED", "MEMBER_JOINED", "CIRCLE_STARTED", "WALLET_READY", "PAYMENT_MATCHED", "ROUND_LATE", "ROUND_HELD", "ROUND_REOPENED", "ROUND_FUNDED",
     "PAYOUT_PROPOSED", "PAYOUT_VOTED", "PAYOUT_APPROVED", "PAYOUT_DECLINED", "PAYOUT_BLOCKED", "PAYOUT_SETTLED",
+    "CIRCLE_CANCELLED", "REFUND_SETTLED",
   ] }).notNull(),
   createdAt: clock("created_at").notNull(),
 }, (table) => [index("events_circle_time_idx").on(table.circleId, table.createdAt)]);
@@ -186,6 +189,21 @@ export const contributions = privateSchema.table("contributions", {
   roundMemberId: uuid("round_member_id").notNull().unique().references(() => roundMembers.id),
   paymentId: uuid("payment_id").notNull().unique().references(() => ledgerPayments.id),
 });
+
+export const stellarRefunds = privateSchema.table("stellar_refunds", {
+  id: uuid("id").primaryKey(),
+  paymentId: uuid("payment_id").notNull().references(() => ledgerPayments.id),
+  walletId: uuid("wallet_id").notNull().references(() => wallets.id),
+  status: text("status", { enum: ["PREPARED", "SETTLED", "RELEASED"] }).notNull(),
+  transactionHash: text("transaction_hash").notNull().unique(),
+  paymentXdr: text("payment_xdr").notNull(),
+  expiresAt: clock("expires_at").notNull(),
+  createdAt: clock("created_at").notNull(),
+  settledAt: clock("settled_at"),
+}, (table) => [
+  uniqueIndex("stellar_refunds_payment_key").on(table.paymentId).where(sql`${table.status} <> 'RELEASED'`),
+  uniqueIndex("stellar_refunds_wallet_pending_key").on(table.walletId).where(sql`${table.status} = 'PREPARED'`),
+]);
 
 export const payoutIntents = privateSchema.table("payout_intents", {
   id: uuid("id").primaryKey(),

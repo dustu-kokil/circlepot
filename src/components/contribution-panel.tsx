@@ -25,7 +25,9 @@ function setupText(reason: string | null) {
   }
 }
 
-export function ContributionPanel({ circleId, ledger, payoutStatus, payoutHash }: { circleId: string; ledger: Ledger; payoutStatus?: string; payoutHash?: string | null }) {
+export function ContributionPanel({ circleId, ledger, payoutStatus, payoutHash, closedForRecovery = false }: {
+  circleId: string; ledger: Ledger; payoutStatus?: string; payoutHash?: string | null; closedForRecovery?: boolean;
+}) {
   const { round } = ledger;
   const feedback = <ContributionFeedback round={round?.number ?? null} hash={round?.own?.hash ?? null}
     exceptions={round?.exceptions.map(({ id, hash }) => ({ id, hash })) ?? []} status={round?.status ?? null}
@@ -56,7 +58,7 @@ export function ContributionPanel({ circleId, ledger, payoutStatus, payoutHash }
         {round.status === "LATE" && <p className="section-note">{round.reopenedUntil
           ? `Reopened contributions close ${dateTime.format(new Date(round.reopenedUntil))} UTC.`
           : "The due date passed. Payments can still arrive during the grace period."}</p>}
-        {round.status === "ON_HOLD" && <p className="section-note">The grace period ended. The round is on hold.</p>}
+        {round.status === "ON_HOLD" && !closedForRecovery && <p className="section-note">The grace period ended. The round is on hold.</p>}
         {round.status === "FUNDED" && <p className="section-note">All contributions are confirmed.</p>}
         {ledger.setupReason && <p className="notice notice-error" role="status">
           {ledger.setupReason === "LEDGER_HISTORY_GAP"
@@ -76,13 +78,23 @@ export function ContributionPanel({ circleId, ledger, payoutStatus, payoutHash }
           <ul className="event-list">
             {round.exceptions.map((payment) => (
               <li key={payment.id}>
-                <span><strong>{exceptionLabels[payment.outcome]}</strong><small>{formatUsdc(payment.amount)} {payment.assetCode ?? "XLM"} · {dateTime.format(new Date(payment.closedAt))} UTC</small></span>
+                <span><strong>{exceptionLabels[payment.outcome]}</strong><small>{formatUsdc(payment.amount)} {payment.assetCode ?? "XLM"} · {dateTime.format(new Date(payment.closedAt))} UTC</small>
+                  <small>Payment ID <code>{payment.id}</code></small></span>
                 <a className="button button-secondary" href={testnetTransactionUrl(payment.hash)} target="_blank" rel="noreferrer">Transaction <ArrowUpRight size={14} /></a>
               </li>
             ))}
           </ul>
         </div>
       )}
+      {round.refunds.length > 0 && <div className="workspace-action">
+        <h3>Confirmed Testnet refunds</h3>
+        <ul className="event-list">
+          {round.refunds.map((refund) => <li key={refund.hash}>
+            <span><strong>{formatUsdc(refund.amount)} test USDC returned</strong>{refund.at && <small>{dateTime.format(new Date(refund.at))} UTC</small>}</span>
+            <a className="button button-secondary" href={testnetTransactionUrl(refund.hash)} target="_blank" rel="noreferrer">Refund receipt <ArrowUpRight size={14} /></a>
+          </li>)}
+        </ul>
+      </div>}
       <div className="workspace-action"><RefreshPaymentStatus auto={open || round.status === "FUNDED"} /></div>
     </section>
   );

@@ -29,6 +29,8 @@ const eventLabels = {
   PAYOUT_DECLINED: "Payout declined",
   PAYOUT_BLOCKED: "Readiness checked and settlement held",
   PAYOUT_SETTLED: "Payout verified on Stellar Testnet",
+  CIRCLE_CANCELLED: "Circle closed for recovery",
+  REFUND_SETTLED: "Refund verified on Stellar Testnet",
 };
 const statusLabels = {
   FORMING: "Inviting members",
@@ -74,9 +76,13 @@ export default async function CirclePage({ params }: { params: Promise<{ id: str
           {circle.status === "PROVISIONING" && <p className="section-note">Terms and destinations are locked. Contributions open after the testnet wallet is ready.</p>}
           {circle.isOrganizer && circle.status === "FORMING" && <CircleOrganizerActions circleId={id} isFull={isFull} />}
         </section>
-        {["PROVISIONING", "ACTIVE", "COMPLETED"].includes(circle.status) && <ContributionPanel key={id} circleId={id} ledger={circle.ledger}
-          payoutStatus={circle.payout?.status} payoutHash={circle.payout?.transactionHash} />}
-        {round?.status === "ON_HOLD" && <section className="card">
+        {["PROVISIONING", "ACTIVE", "COMPLETED", "CANCELLED"].includes(circle.status) && <ContributionPanel key={id} circleId={id} ledger={circle.ledger}
+          payoutStatus={circle.payout?.status} payoutHash={circle.payout?.transactionHash} closedForRecovery={circle.status === "CANCELLED"} />}
+        {circle.status === "CANCELLED" && <section className="card">
+          <h2>Circle closed for recovery</h2>
+          <p>Contributions have ended. The pot operator can review payments and return eligible Testnet funds to the original sending wallets.</p>
+        </section>}
+        {round?.status === "ON_HOLD" && circle.status === "ACTIVE" && <section className="card">
           <h2>Resolve missed contributions</h2>
           <p>{round.reopenedUntil ? "The additional window has closed. Contact the pot operator to review the Testnet transfers."
             : "The organizer can open one additional 24-hour window. Review any late or unmatched transfers with the operator before sending again."}</p>

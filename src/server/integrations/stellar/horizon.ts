@@ -55,6 +55,7 @@ const operationSchema = z.object({
   id: cursorSchema, paging_token: cursorSchema, type: z.string(), transaction_successful: z.boolean(),
   transaction_hash: hashSchema, created_at: dateSchema,
   from: z.string().optional(), to: z.string().optional(), amount: amountSchema.optional(),
+  from_muxed: z.string().optional(), to_muxed: z.string().optional(),
   asset_code: z.string().max(12).optional(), asset_issuer: z.string().optional(),
 });
 const paymentsSchema = z.object({ _embedded: z.object({ records: z.array(operationSchema) }) });
@@ -215,6 +216,17 @@ export class HorizonTestnet implements StellarReader {
     const transaction = await this.read(`/transactions/${hash}`, transactionSchema, undefined, true);
     if (transaction && transaction.hash !== hash) throw new HorizonFailure("HORIZON_INVALID_RESPONSE");
     return transaction;
+  }
+
+  async incomingRefundOriginal(operationId: string, pot: string, issuer: string) {
+    if (!cursorSchema.safeParse(operationId).success) throw new HorizonFailure("HORIZON_INVALID_OPERATION");
+    const op = await this.read(`/operations/${operationId}`, operationSchema);
+    if (!op || op.id !== operationId || op.type !== "payment" || !op.transaction_successful ||
+        op.to !== pot || !op.from || op.from === pot || !isStellarAccount(op.from) || op.from_muxed || op.to_muxed ||
+        op.asset_code !== "USDC" || op.asset_issuer !== issuer || !op.amount || op.amount <= 0n) {
+      throw new Error("The ledger operation is not a supported Testnet USDC payment from a classic account into this pot.");
+    }
+    return { sender: op.from, amount: op.amount, hash: op.transaction_hash, closedAt: op.created_at, cursor: op.paging_token };
   }
 
   async coversTransactionWindow(head: StellarHead, startedAt: Date) {
