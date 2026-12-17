@@ -133,9 +133,9 @@
 .workspace-mobile-help { display: none; }
 .workspace-skeleton { display: grid; gap: 16px; padding: clamp(16px, 4vw, 42px); }
 .workspace-skeleton p { display: flex; align-items: center; gap: 8px; color: var(--muted); }
-.workspace-skeleton p svg { animation: workspace-loading-spin 1.2s linear infinite; }
+.workspace-skeleton p svg, .workspace-link-opening { animation: workspace-loading-spin 1.2s linear infinite; }
 @keyframes workspace-loading-spin { to { transform: rotate(1turn); } }
-@media (prefers-reduced-motion: reduce) { .workspace-skeleton p svg { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .workspace-skeleton p svg, .workspace-link-opening { animation: none; } }
 .wallet-banner { position: sticky; top: 12px; z-index: 3; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 18px; min-height: 68px; margin-bottom: 22px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); }
 .wallet-banner-heading { display: flex; align-items: center; gap: 10px; }
 .wallet-banner-heading h2 { font-size: .92rem; }

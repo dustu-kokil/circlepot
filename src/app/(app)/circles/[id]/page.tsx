@@ -7,6 +7,7 @@ import { StellarPayoutTerms } from "@/components/stellar-payout-terms";
 import { reopenContributionAction, reopenPayoutVoteAction, updateAuditVisibility } from "../actions";
 import { CircleOrganizerActions, CircleWalletUpdate } from "@/components/circle-forms";
 import { ContributionPanel } from "@/components/contribution-panel";
+import { BackToCircles } from "@/components/workspace-ui";
 import { formatUsdc } from "@/lib/stellar-amount";
 import { testnetTransactionUrl } from "@/lib/testnet-links";
 import { requirePageUser } from "@/server/auth/session";
@@ -55,6 +56,7 @@ export default async function CirclePage({ params }: { params: Promise<{ id: str
 
   return (
     <>
+      <BackToCircles />
       <div className="standalone-heading workspace-heading">
         <div>
           <span className="badge badge-status"><span className="status-dot" /> {statusLabels[circle.status]}</span>

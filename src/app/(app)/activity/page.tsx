@@ -1,11 +1,12 @@
 import Link from "next/link";
+import Form from "next/form";
 import { Filter } from "lucide-react";
 import { ActivityExport } from "@/components/activity-export";
 import { WorkspaceEmpty, WorkspaceHeading } from "@/components/workspace-ui";
 import { formatUsdc } from "@/lib/stellar-amount";
 import { requirePageUser } from "@/server/auth/session";
 import { database } from "@/server/db/runtime";
-import { getWorkspaceOverview } from "@/server/db/workspace";
+import { circleService } from "@/server/db/circles";
 import { activityFilters, activityQuery, activityStatuses, activityTypes, workspaceActivity } from "@/server/domain/workspace/activity";
 
 const pageSize = 15;
@@ -18,21 +19,21 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   const filters = activityFilters(query);
   const page = query.page && /^[1-9]\d{0,5}$/.test(query.page) ? Number(query.page) : 1;
   const [circles, rows] = await Promise.all([
-    getWorkspaceOverview(userId), workspaceActivity(database(), userId, filters, (page - 1) * pageSize, pageSize + 1),
+    circleService().list(userId), workspaceActivity(database(), userId, filters, (page - 1) * pageSize, pageSize + 1),
   ]);
   return (
     <>
       <WorkspaceHeading title="Activity" description="Review circle contributions, your votes, and payout updates. Dates are in UTC." action={
         <ActivityExport href={`/api/activity/export?${activityQuery(filters)}`} />
       } />
-      <form className="desk-panel workspace-filters" action="/activity">
+      <Form key={activityQuery(filters).toString()} className="desk-panel workspace-filters" action="/activity">
         <label>Circle<select name="circle" defaultValue={filters.circle}><option value="">All circles</option>{circles.map((circle) => <option key={circle.id} value={circle.id}>{circle.name}</option>)}</select></label>
         <label>Type<select name="type" defaultValue={filters.type}><option value="">All types</option>{activityTypes.map((type) => <option key={type}>{type}</option>)}</select></label>
         <label>Status<select name="status" defaultValue={filters.status}><option value="">All statuses</option>{activityStatuses.map((status) => <option key={status}>{status}</option>)}</select></label>
         <label>From<input type="date" name="from" defaultValue={filters.from} /></label>
         <label>Through<input type="date" name="to" defaultValue={filters.to} /></label>
         <button className="site-button site-button-ink" type="submit"><Filter size={15} /> Apply filters</button>
-      </form>
+      </Form>
       {rows.length ? <div className="desk-panel">
         <table className="workspace-table">
           <thead><tr>{["Date", "Circle", "Type", "Amount", "Status", "Proof"].map((heading) => <th key={heading} scope="col">{heading}</th>)}</tr></thead>

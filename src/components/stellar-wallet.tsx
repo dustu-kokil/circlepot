@@ -11,7 +11,8 @@ export async function openTestnetWallet() {
   const freighter = await import("@stellar/varial-sdk");
   const connection = await freighter.isConnected();
   if (!connection.isConnected) throw new Error("Install the Varial browser extension, then try again.");
-  const account = await freighter.requestAccess();
+  const connectedAccount = await freighter.getAddress();
+  const account = connectedAccount.address && !connectedAccount.error ? connectedAccount : await freighter.requestAccess();
   if (account.error || !account.address) throw new Error("Wallet access was declined or the wallet is locked.");
   const network = await freighter.getNetworkDetails();
   if (network.networkPassphrase !== testnetPassphrase) throw new Error("Switch Varial to Stellar Testnet, then try again.");

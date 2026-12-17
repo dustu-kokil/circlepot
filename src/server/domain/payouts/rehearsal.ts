@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { rehearsalPayout } from "../../../lib/rehearsal-payout.ts";
 import type { CircleDatabase, CircleTransaction } from "../../db/runtime.ts";
 import {
@@ -138,19 +138,23 @@ export async function reopenPayoutVote(db: CircleDatabase, userId: string, circl
 }
 
 export async function payoutRehearsalView(db: CircleDatabase, circleId: string, userId: string) {
+  const votes = db.select({
+    approvals: sql<number>`(count(*) filter (where ${payoutVotes.decision} = 'APPROVE'))::int`.as("approvals"),
+    ownVote: sql<typeof payoutVotes.$inferSelect.decision | null>`max(${payoutVotes.decision}) filter (where ${members.userId} = ${userId})`.as("own_vote"),
+  }).from(payoutVotes).innerJoin(roundMembers, eq(roundMembers.id, payoutVotes.roundMemberId))
+    .innerJoin(members, eq(roundMembers.memberId, members.id))
+    .where(eq(payoutVotes.revisionId, payoutRevisions.id)).as("vote_summary");
   const [proposal] = await db.select({
     intent: payoutIntents, revision: payoutRevisions, slot: members.slot, roundNumber: rounds.number,
-    issuer: wallets.assetIssuer, custodyMode: wallets.custodyMode,
+    issuer: wallets.assetIssuer, custodyMode: wallets.custodyMode, approvals: votes.approvals, ownVote: votes.ownVote,
   })
     .from(rounds).innerJoin(payoutIntents, eq(payoutIntents.roundId, rounds.id))
     .innerJoin(payoutRevisions, and(eq(payoutRevisions.intentId, payoutIntents.id), eq(payoutRevisions.number, payoutIntents.activeRevision)))
     .innerJoin(members, eq(payoutIntents.recipientMemberId, members.id))
     .leftJoin(wallets, eq(wallets.circleId, rounds.circleId))
+    .leftJoinLateral(votes, sql`true`)
     .where(eq(rounds.circleId, circleId)).orderBy(desc(rounds.number)).limit(1);
   if (!proposal) return null;
-  const votes = await db.select({ decision: payoutVotes.decision, userId: members.userId }).from(payoutVotes)
-    .innerJoin(roundMembers, eq(roundMembers.id, payoutVotes.roundMemberId))
-    .innerJoin(members, eq(roundMembers.memberId, members.id)).where(eq(payoutVotes.revisionId, proposal.revision.id));
   return {
     id: proposal.intent.id, mode: proposal.intent.mode, status: proposal.intent.status, revision: proposal.revision.number,
     transactionHash: proposal.intent.transactionHash,
@@ -160,7 +164,7 @@ export async function payoutRehearsalView(db: CircleDatabase, circleId: string, 
     gross: proposal.revision.grossAmount.toString(), fee: proposal.revision.estimatedFee.toString(),
     estimate: proposal.revision.estimatedLocal.toString(), minimum: proposal.revision.minimumLocal.toString(),
     currency: proposal.revision.currency, threshold: proposal.revision.approvalThreshold,
-    approvals: votes.filter((vote) => vote.decision === "APPROVE").length,
-    ownVote: votes.find((vote) => vote.userId === userId)?.decision ?? null,
+    approvals: proposal.approvals ?? 0,
+    ownVote: proposal.ownVote ?? null,
   };
 }

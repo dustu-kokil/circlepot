@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BookOpen, CircleDot, Globe, History, ShieldCheck, SquareCheck, UserRound } from "lucide-react";
+import { WorkspaceLinkIcon } from "./workspace-link-icon";
 
 const navigation = [
   { label: "My circles", short: "Circles", href: "/circles", icon: CircleDot, group: "main" },
@@ -25,7 +26,7 @@ export function WorkspaceNav({ group, pending, mobile = false }: {
         const badge = "badgeKey" in item && pending > 0;
         return (
           <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined}>
-            <item.icon size={19} aria-hidden="true" />
+            <WorkspaceLinkIcon size={19}><item.icon size={19} aria-hidden="true" /></WorkspaceLinkIcon>
             <span>{mobile ? item.short : item.label}</span>
             {badge && <span className="desk-count" aria-label={`${pending} payouts waiting for your vote`}>{pending > 99 ? "99+" : pending}</span>}
           </Link>

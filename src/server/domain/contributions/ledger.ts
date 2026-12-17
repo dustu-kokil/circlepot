@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import type { CircleDatabase, CircleTransaction } from "../../db/runtime.ts";
 import { circles, contributions, events, jobs, ledgerPayments, members, roundMembers, rounds, stellarRefunds, wallets, type PaymentOutcome } from "../../db/schema.ts";
 import {
@@ -186,15 +186,28 @@ export async function reconcilePage(
 }
 
 export async function contributionView(db: CircleDatabase, circleId: string, userId: string, isOrganizer: boolean) {
-  const [wallet] = await db.select().from(wallets).where(eq(wallets.circleId, circleId));
+  const latestRound = db.select({ id: rounds.id, number: rounds.number, status: rounds.status,
+    dueAt: rounds.dueAt, reopenedUntil: rounds.reopenedUntil })
+    .from(rounds).where(eq(rounds.circleId, circleId)).orderBy(desc(rounds.number)).limit(1).as("latest_round");
+  const [context] = await db.select({
+    wallet: { id: wallets.id, status: wallets.status, address: wallets.address, assetIssuer: wallets.assetIssuer },
+    round: { id: latestRound.id, number: latestRound.number, status: latestRound.status,
+      dueAt: latestRound.dueAt, reopenedUntil: latestRound.reopenedUntil },
+    job: { id: jobs.id, reason: jobs.lastError },
+  }).from(circles)
+    .leftJoin(wallets, eq(wallets.circleId, circles.id))
+    .leftJoin(latestRound, sql`true`)
+    .leftJoin(jobs, eq(jobs.businessKey, sql`case when ${wallets.status} = 'READY'
+      then ${`poll-contributions:${circleId}`} else ${`provision-wallet:${circleId}`} end`))
+    .where(eq(circles.id, circleId));
+  if (!context) return { setupReason: null, round: null };
+  const { wallet, round, job } = context;
   if (!wallet || wallet.status !== "READY") {
-    const [job] = await db.select({ reason: jobs.lastError }).from(jobs).where(eq(jobs.businessKey, `provision-wallet:${circleId}`));
     if (!wallet && job) return { setupReason: "AWAITING_WALLET", round: null };
     return { setupReason: job?.reason === "AWAITING_WALLET" ? null : job?.reason ?? null, round: null };
   }
-  const [round] = await db.select().from(rounds).where(eq(rounds.circleId, circleId)).orderBy(desc(rounds.number)).limit(1);
   if (!round) return { setupReason: null, round: null };
-  const [claims, exceptions, poll, refunds] = await Promise.all([
+  const [claims, exceptions, refunds] = await Promise.all([
     db.select({
       memo: roundMembers.memo, expectedAmount: roundMembers.expectedAmount, userId: members.userId, source: members.destination,
       slot: members.slot, confirmedHash: ledgerPayments.hash,
@@ -207,7 +220,6 @@ export async function contributionView(db: CircleDatabase, circleId: string, use
       amount: ledgerPayments.amount, assetCode: ledgerPayments.assetCode, closedAt: ledgerPayments.ledgerClosedAt,
     }).from(ledgerPayments).where(and(eq(ledgerPayments.walletId, wallet.id), ne(ledgerPayments.outcome, "MATCHED")))
       .orderBy(desc(ledgerPayments.ledgerClosedAt), desc(ledgerPayments.id)).limit(15) : [],
-    db.select({ reason: jobs.lastError }).from(jobs).where(eq(jobs.businessKey, `poll-contributions:${circleId}`)),
     db.select({ hash: stellarRefunds.transactionHash, amount: ledgerPayments.amount, at: stellarRefunds.settledAt })
       .from(stellarRefunds).innerJoin(ledgerPayments, eq(ledgerPayments.id, stellarRefunds.paymentId))
       .where(and(eq(stellarRefunds.walletId, wallet.id), eq(stellarRefunds.status, "SETTLED")))
@@ -215,7 +227,7 @@ export async function contributionView(db: CircleDatabase, circleId: string, use
   ]);
   const ownSlot = claims.find((claim) => claim.userId === userId);
   return {
-    setupReason: poll[0]?.reason ?? null,
+    setupReason: job?.reason ?? null,
     round: {
       number: round.number, status: round.status, dueAt: round.dueAt.toISOString(),
       reopenedUntil: round.reopenedUntil?.toISOString() ?? null,
