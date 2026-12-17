@@ -131,11 +131,22 @@
   .profile-card { scroll-margin-top: 12px; }
 }
 .workspace-mobile-help { display: none; }
-.workspace-skeleton { display: grid; gap: 16px; padding: clamp(16px, 4vw, 42px); }
-.workspace-skeleton p { display: flex; align-items: center; gap: 8px; color: var(--muted); }
-.workspace-skeleton p svg, .workspace-link-opening { animation: workspace-loading-spin 1.2s linear infinite; }
+.loading-skeleton { display: grid; gap: 12px; min-width: 0; margin-block: 12px; }
+.loading-label { color: var(--muted); font-size: .85rem; }
+.skeleton-shapes { display: grid; gap: 12px; }
+.skeleton-shapes > span { min-height: 56px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); animation: skeleton-pulse 1.6s ease-in-out infinite alternate; }
+.loading-skeleton-page { padding-block: clamp(12px, 2.5vw, 34px); }
+.loading-skeleton-page .skeleton-shapes > span:first-child { width: min(100%, 20rem); min-height: 32px; }
+.loading-skeleton-grid .skeleton-shapes { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+.loading-skeleton-grid .skeleton-shapes > span { min-height: 112px; }
+.loading-skeleton-form .skeleton-shapes > span { min-height: 44px; }
+.loading-skeleton-field { gap: 5px; margin: 0; min-width: 10rem; }
+.loading-skeleton-field .skeleton-shapes > span { min-height: 12px; max-width: 8rem; }
+.loading-skeleton-field .skeleton-shapes > span:not(:first-child) { display: none; }
+.workspace-link-opening { animation: workspace-loading-spin 1.2s linear infinite; }
 @keyframes workspace-loading-spin { to { transform: rotate(1turn); } }
-@media (prefers-reduced-motion: reduce) { .workspace-skeleton p svg, .workspace-link-opening { animation: none; } }
+@keyframes skeleton-pulse { from { opacity: .55; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .skeleton-shapes > span, .workspace-link-opening { animation: none; } }
 .wallet-banner { position: sticky; top: 12px; z-index: 3; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 18px; min-height: 68px; margin-bottom: 22px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); }
 .wallet-banner-heading { display: flex; align-items: center; gap: 10px; }
 .wallet-banner-heading h2 { font-size: .92rem; }
@@ -145,13 +156,12 @@
 .wallet-balances dl { margin: 0; }
 .wallet-balances dt { font-size: .73rem; }
 .wallet-balances dd { color: var(--ink); font: 600 .9rem/1.4 var(--font-interface); }
+.wallet-balances a { color: var(--green-dark); text-decoration: underline; text-underline-offset: 3px; }
 .wallet-banner .wallet-balance-refresh { width: 44px; padding: 0; }
 @media (max-width: 680px) {
   .wallet-banner { position: static; }
   .wallet-balances { order: 1; width: 100%; justify-content: space-between; }
 }
-.workspace-skeleton div { height: 74px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
-.workspace-skeleton div:first-of-type { width: min(100%, 360px); height: 40px; }
 
 @media (max-width: 960px) {
   .site-header .site-header-action { white-space: nowrap; }

@@ -342,6 +342,10 @@ h2 { margin: 0; font-size: 1.04rem; font-weight: 730; line-height: 1.3; letter-s
 .guide-index { display: grid; place-items: center; width: 35px; height: 35px; border: 1px solid light-dark(#c9d2ba, #50614c); border-radius: 5px; background: light-dark(#eaf0da, #2d452e); color: #385034; font: 500 .85rem var(--font-data); }
 .site-guide-list h2 { font-weight: 600; }
 .site-guide-list p { margin-top: 4px; color: var(--site-muted); }
+.testnet-guide-section { scroll-margin-top: 20px; margin-block: 22px; overflow-wrap: anywhere; }
+.site-guide-list .site-actions { margin-top: 8px; }
+.testnet-guide-section ol { list-style: decimal; padding-inline-start: 1.4rem; }
+.testnet-guide-section li { display: list-item; padding: 6px 0; border: 0; color: var(--site-muted); }
 .site-page-actions { margin-bottom: 48px; }
 
 .sign-in-header { display: flex; min-height: 84px; align-items: center; justify-content: space-between; gap: 12px; }

@@ -33,6 +33,7 @@ export async function workspaceActivity(db: RuntimeDatabase, userId: string, fil
     with my_circles as (
       select c.id, c.name, member.id as membership_id from circlepot.circles c
       join circlepot.members member on member.circle_id = c.id where member.user_id = ${userId}
+        ${filters.circle ? sql`and c.id = ${filters.circle}` : sql.empty()}
     ),
     timeline as (
       select payment.id, payment.ledger_closed_at as at, c.id as circle_id, c.name as circle, 'Contribution' as type,
@@ -64,7 +65,6 @@ export async function workspaceActivity(db: RuntimeDatabase, userId: string, fil
       join circlepot.ledger_payments payment on payment.id = refund.payment_id and payment.wallet_id = w.id
     )
     select * from timeline where true
-      ${filters.circle ? sql`and circle_id = ${filters.circle}` : sql.empty()}
       ${filters.type ? sql`and type = ${filters.type}` : sql.empty()}
       ${filters.status ? sql`and status = ${filters.status}` : sql.empty()}
       ${filters.from ? sql`and at >= ${filters.from + "T00:00:00Z"}::timestamptz` : sql.empty()}

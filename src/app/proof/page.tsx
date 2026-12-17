@@ -3,6 +3,7 @@ import { PublicFrame } from "@/components/public-frame";
 import { ContractProof } from "@/components/contract-proof";
 import { SystemStatus } from "@/components/system-status";
 import { WorkspaceTabs } from "@/components/workspace-ui";
+import { LoadingSkeleton } from "@/components/loading-skeleton";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Proof & status · CirclePot" };
@@ -15,7 +16,7 @@ export default async function ProofAndStatusPage({ searchParams }: { searchParam
     <PublicFrame>
       <div className="proof-tabs"><WorkspaceTabs path="/proof" selected={selected} tabs={tabs} /></div>
       {selected === "status" ? (
-        <Suspense fallback={<div className="site-intro" role="status"><h1>System status.</h1><p>Checking services…</p></div>}>
+        <Suspense fallback={<LoadingSkeleton label="Checking services…" layout="grid" />}>
           <SystemStatus />
         </Suspense>
       ) : <ContractProof />}

@@ -1,13 +1,13 @@
 "use client";
 
 import { RefreshCw } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
+import { LoadingSkeleton } from "./loading-skeleton";
 
-type Balance = { status: "ready"; xlm: string; usdc: string | null } |
+type Balance = { status: "ready"; xlm: string; usdc: string | null; issuer?: string } |
   { status: "unfunded" | "unavailable" | "rate-limited" };
 const statusText = {
-  loading: "Checking balances…",
-  unfunded: "Wallet needs Testnet XLM",
   unavailable: "Balances temporarily unavailable",
   "rate-limited": "Too many balance checks. Try again in a minute.",
 };
@@ -35,13 +35,17 @@ export function WalletBalances() {
 
   return (
     <div className="wallet-balances">
-      <div role="status" aria-live="polite">
-        {result?.status === "ready" ? (
+      <div aria-live="polite">
+        {!result ? <LoadingSkeleton label="Checking balances…" layout="field" /> : result.status === "ready" ? (
             <dl>
               <div><dt>Test XLM</dt><dd>{result.xlm}</dd></div>
-              <div><dt>Test USDC</dt><dd>{result.usdc ?? "Add trustline"}</dd></div>
+              <div><dt>Test USDC</dt><dd>{result.usdc ??
+                <Link href="/guide#testnet-usdc" title={result.issuer ? `Testnet issuer: ${result.issuer}` : undefined}>
+                  Set up Testnet USDC
+                </Link>}
+              </dd></div>
             </dl>
-          ) : statusText[result?.status ?? "loading"]}
+          ) : result.status === "unfunded" ? <Link href="/guide#testnet-usdc">Get Testnet XLM</Link> : statusText[result.status]}
       </div>
       <button type="button" className="site-button site-button-outline wallet-balance-refresh" aria-label="Refresh wallet balances"
         disabled={!result} onClick={() => { setResult(null); setAttempt((value) => value + 1); }}>

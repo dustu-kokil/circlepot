@@ -12,8 +12,7 @@ const cacheCapacity = 128;
 type Balance = Awaited<ReturnType<HorizonTestnet["accountBalances"]>>;
 const balances = new Map<string, { value: Balance; expiresAt: number }>();
 
-async function readBalance(address: string, signal: AbortSignal) {
-  const issuer = testnetAssetIssuer();
+async function readBalance(address: string, issuer: string, signal: AbortSignal) {
   const key = `${issuer}:${address}`;
   const previous = balances.get(key);
   if (previous && previous.expiresAt > Date.now()) return previous.value;
@@ -35,11 +34,13 @@ export async function GET(request: Request) {
     const address = await linkedWallet(db, userId);
     if (!address) return NextResponse.json({ status: "unconnected" }, { headers, status: 404 });
     await limitHorizonRequest(db, "wallet-balance", userId);
-    const balance = await readBalance(address, request.signal);
+    const issuer = testnetAssetIssuer();
+    const balance = await readBalance(address, issuer, request.signal);
     return NextResponse.json(balance ? {
       status: "ready",
       xlm: formatUsdc(balance.xlm),
       usdc: balance.usdc === null ? null : formatUsdc(balance.usdc),
+      issuer,
     } : { status: "unfunded" }, { headers });
   } catch (error) {
     if (error instanceof RateLimitError) {
