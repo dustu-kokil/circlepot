@@ -1,6 +1,10 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { CircleDot } from "lucide-react";
+import { ArrowLeft, CircleDot } from "lucide-react";
+
+export function BackToCircles() {
+  return <Link className="site-text-link workspace-back" href="/circles"><ArrowLeft size={16} aria-hidden="true" /> Back to My circles</Link>;
+}
 
 export function WorkspaceHeading({ title, description, action }: { title: string; description: string; action?: ReactNode }) {
   return <div className="desk-heading"><div><h1>{title}</h1><p>{description}</p></div>{action}</div>;

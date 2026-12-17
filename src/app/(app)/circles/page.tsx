@@ -2,6 +2,7 @@ import { ArrowRight, CalendarDays, CircleDot, Clock3, Plus, SquareCheck, Wallet 
 import Link from "next/link";
 import { Suspense } from "react";
 import { WorkspaceEmpty, WorkspaceHeading } from "@/components/workspace-ui";
+import { WorkspaceLinkIcon } from "@/components/workspace-link-icon";
 import { formatUsdc } from "@/lib/stellar-amount";
 import { requirePageUser } from "@/server/auth/session";
 import { getPendingApprovalsCount, getWorkspaceOverview } from "@/server/db/workspace";
@@ -68,7 +69,7 @@ export default async function CirclesPage() {
               <progress value={circle.paid} max={circle.slots} aria-label="Paid members" />
               <p>{circle.paid} of {circle.slots} paid · Slot {circle.winner} receives this round</p>
             </>}
-            <div><strong>{formatUsdc(circle.total)} USDC contributed this round</strong><ArrowRight size={16} aria-hidden="true" /></div>
+            <div><strong>{formatUsdc(circle.total)} USDC contributed this round</strong><WorkspaceLinkIcon><ArrowRight size={16} aria-hidden="true" /></WorkspaceLinkIcon></div>
           </Link>)}
         </div> : <WorkspaceEmpty title="No circles yet" message="Create a circle or open an invitation from your organizer." action={createLink} />}
       </section>

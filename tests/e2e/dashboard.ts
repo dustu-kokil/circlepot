@@ -189,20 +189,28 @@ function signWalletChallenge(xdr: string, key: Keypair) {
   return unsigned.toXdr();
 }
 
-async function mountVarial(page: Page, key: Keypair) {
+async function mountVarial(page: Page, key: Keypair, connected = true) {
+  const messages: string[] = [];
+  await page.exposeFunction("recordFixtureWalletMessage", (type: string) => { messages.push(type); });
   await page.exposeFunction("signFixtureWalletChallenge", (xdr: string) => signWalletChallenge(xdr, key));
-  await page.addInitScript(({ address, network }) => {
-    const signFixture = (window as unknown as { signFixtureWalletChallenge: (xdr: string) => Promise<string> }).signFixtureWalletChallenge;
+  await page.addInitScript(({ address, network, connected }) => {
+    const wallet = window as unknown as {
+      signFixtureWalletChallenge: (xdr: string) => Promise<string>;
+      recordFixtureWalletMessage: (type: string) => Promise<void>;
+    };
     window.addEventListener("message", async (event) => {
       if (event.origin !== location.origin || event.data?.source !== "FREIGHTER_EXTERNAL_MSG_REQUEST") return;
       const { type, transactionXdr, messageId } = event.data;
+      await wallet.recordFixtureWalletMessage(type);
       const values = type === "REQUEST_CONNECTION_STATUS" ? { isConnected: true }
+        : type === "REQUEST_PUBLIC_KEY" ? { publicKey: connected ? address : "" }
         : type === "REQUEST_ACCESS" ? { publicKey: address }
         : type === "REQUEST_NETWORK_DETAILS" ? { networkDetails: { networkPassphrase: network } }
-        : { signedTransaction: await signFixture(transactionXdr), signerAddress: address };
+        : { signedTransaction: await wallet.signFixtureWalletChallenge(transactionXdr), signerAddress: address };
       window.postMessage({ source: "FREIGHTER_EXTERNAL_MSG_RESPONSE", messagedId: messageId, ...values }, location.origin);
     });
-  }, { address: key.publicKey(), network: Networks.TESTNET });
+  }, { address: key.publicKey(), network: Networks.TESTNET, connected });
+  return messages;
 }
 
 async function mountAlbedo(page: Page, key: Keypair) {
@@ -227,17 +235,18 @@ async function checkWalletLogin() {
   const oldAccount = await createPage();
   await signIn(oldAccount, 3);
   const wallet = Keypair.random();
-  await mountVarial(oldAccount, wallet);
+  const newConnectionMessages = await mountVarial(oldAccount, wallet, false);
   await open(oldAccount, "/profile?tab=security");
   await oldAccount.getByRole("button", { name: "Continue with Varial" }).click();
   await expectAlert(oldAccount, "Wallet sign-in enabled", "success");
+  assert.equal(newConnectionMessages.filter((type) => type === "REQUEST_ACCESS").length, 1);
   assert.equal((await fixture.db.select().from(walletIdentities).where(eq(walletIdentities.address, wallet.publicKey())))[0].userId, people[3].id);
   await fixture.db.update(profiles).set({ testnetAddress: null }).where(eq(profiles.userId, people[3].id));
   await oldAccount.context().close();
 
   const first = await createPage(390);
   const second = await createPage();
-  await mountVarial(first, wallet);
+  const existingConnectionMessages = await mountVarial(first, wallet);
   await open(first, "/sign-in");
   await first.getByRole("button", { name: "Continue with Varial" }).waitFor();
   const forbidden = await first.request.post(origin + "/api/auth/stellar", {
@@ -246,6 +255,8 @@ async function checkWalletLogin() {
   assert.equal(forbidden.status(), 403);
   await first.getByRole("button", { name: "Continue with Varial" }).click();
   await expectAlert(first, "Signed in to CirclePot", "success");
+  assert.ok(existingConnectionMessages.includes("REQUEST_PUBLIC_KEY"));
+  assert.ok(!existingConnectionMessages.includes("REQUEST_ACCESS"));
   await first.getByRole("link", { name: "View Stellar Testnet account " + wallet.publicKey(), exact: true }).waitFor();
   await authenticateWallet(second, wallet, "sign-in");
   for (const page of [first, second]) assert.equal((await page.request.get(origin + "/api/activity/export")).status(), 200);
@@ -477,6 +488,10 @@ try {
   await feedback(admin).getByRole("button", { name: "Dismiss alert" }).click();
   await admin.getByRole("heading", { name: "Round 2 contributions" }).waitFor();
   await admin.getByRole("link", { name: "View payout on Stellar Testnet" }).waitFor();
+  await admin.getByRole("link", { name: "Back to My circles", exact: true }).click();
+  await admin.getByRole("heading", { name: "My circles", exact: true }).waitFor();
+  await admin.getByRole("link", { name: /E2E savings circle/ }).click();
+  await admin.getByRole("heading", { name: "Round 2 contributions" }).waitFor();
   console.log("PASS verified wallets, invalid and confirmed transfers, receipt links, reconciliation replay, quorum, and payout settlement");
 
   await open(admin, "/activity");

@@ -18,11 +18,11 @@ export function WalletSignIn({ mode, next }: { mode: "sign-in" | "link"; next?: 
   const [albedoChallenge, setAlbedoChallenge] = useState<{ address: string; xdr: string }>();
 
   async function challenge(address: string) {
-    return submitCircle<{ xdr: string }>(endpoint, { phase: "challenge", address, mode });
+    return submitCircle<{ xdr: string }>(endpoint, { phase: "challenge", address, mode }, AbortSignal.timeout(15_000));
   }
 
   async function complete(xdr: string) {
-    const result = await submitCircle<{ next: string }>(endpoint, { phase: "verify", xdr, next });
+    const result = await submitCircle<{ next: string }>(endpoint, { phase: "verify", xdr, next }, AbortSignal.timeout(15_000));
     if (mode === "link") {
       notify({ tone: "success", title: "Wallet sign-in enabled" });
       router.refresh();
@@ -69,7 +69,8 @@ export function WalletSignIn({ mode, next }: { mode: "sign-in" | "link"; next?: 
       <button className="site-button site-button-outline" type="button" disabled={Boolean(pending)} onClick={() => void verify("albedo")}>
         <Wallet size={18} /> {pending === "albedo" ? "Waiting for Albedo…" : albedoChallenge ? "Sign with Albedo" : "Continue with Albedo"}
       </button>
-      {albedoChallenge && <p role="status">Approve the sign-in challenge in Albedo.</p>}
+      {albedoChallenge ? <p role="status">Select Sign with Albedo to approve the sign-in challenge.</p>
+        : <p>On your first visit, your wallet may ask for permission to connect before you sign in.</p>}
     </div>
   );
 }
