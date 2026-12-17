@@ -22,8 +22,8 @@ The recovery steps in section 6 require the updated app build and database migra
 ## 2. Create and start the circle
 
 1. As A, choose **Circles → Create circle**. Name it **Solo Testnet QA**, with **3** members, **0.25** test USDC per round, **2** approvals, **Weekly** frequency, **2** grace days, and your time zone.
-2. Copy the invite and open it first as B, then as C. Each should see the same terms, confirm their own wallet, and occupy the next slot. All three should see the same payout order. In the signed-out observer window, open the private circle URL and confirm it redirects to sign-in.
-3. As A, click **Start circle**. It should show **Wallet setup queued**. Copy the circle ID from the end of the `/circles/<id>` URL. Attach the dedicated pot by replacing both quoted placeholders.
+2. Copy the invite and open it first as B, then as C. Each should see the same terms, confirm their own wallet, and occupy the next slot. If a join response is delayed, CirclePot checks membership before offering a retry. Use **Check status** if the result is still unclear. All three should see the same payout order. In the signed-out observer window, open the private circle URL and confirm it redirects to sign-in.
+3. As A, click **Start circle**. The **Testnet wallet setup** card shows the circle ID and links to the operator instructions. Share the ID with the operator. To act as the operator yourself, attach the dedicated pot by replacing both quoted placeholders.
 
    ```sh
    node --env-file=.env scripts/testnet.ts attach "CIRCLE_ID" "POT_PUBLIC_ADDRESS" solo-qa-pot
@@ -72,7 +72,7 @@ The recovery steps in section 6 require the updated app build and database migra
 
 ## 6. Test refunds and closure in a separate circle
 
-1. Send a small wrong-amount test USDC transfer without filling a slot. Find its payment ID and follow the [recovery runbook](stellar-testnet-recovery.md) to prepare and record a refund. Verify the amount and destination on Stellar. Rerun `prepare` with the same ID and confirm it returns the original receipt.
+1. Send a small wrong-amount test USDC transfer without filling a slot. Find its payment ID and follow the [recovery runbook](stellar-testnet-recovery.md) to prepare and record a refund. Verify the amount and destination on Stellar. Under **Activity**, filter by **Refund** and check that the same receipt appears in the table and the CSV export. Rerun `prepare` with the same ID and confirm it returns the original receipt.
 2. In a disposable circle with one paid slot, use a missed-payment hold to test closure, or close with `CUSTODY_LOSS` while simulating an unavailable signer. Keep all real test keys during the rehearsal. Verify CirclePot stops offering contribution and payout actions. Sign an eligible refund with the remaining required keys, record it, and check the receipt in the circle.
 3. On a separate multisig refund, submit the same transaction with too few signatures. Stellar should reject it. Keep the request pending until the needed signatures arrive or its unspent transaction window can be verified and released.
 

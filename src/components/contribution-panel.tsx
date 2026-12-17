@@ -1,4 +1,5 @@
 import { ArrowUpRight, Check, Coins, Wallet } from "lucide-react";
+import Link from "next/link";
 import { formatUsdc } from "@/lib/stellar-amount";
 import { testnetTransactionUrl } from "@/lib/testnet-links";
 import type { contributionView } from "@/server/domain/contributions/ledger";
@@ -20,13 +21,13 @@ function setupText(reason: string | null) {
     case "TRUSTLINE_NOT_READY": return "The assigned account needs an authorized USDC trustline with enough room for the pot.";
     case "AWAITING_WALLET": return "Waiting for an operator to register the circle’s testnet wallet.";
     case "POT_QUORUM_NOT_READY": return "The pot account’s signers and thresholds must match the circle’s locked membership.";
-    case null: return "Wallet setup is queued.";
+    case null: return "The Testnet pot is registered and waiting for verification.";
     default: return "The latest testnet wallet check could not complete. CirclePot will retry.";
   }
 }
 
-export function ContributionPanel({ circleId, ledger, payoutStatus, payoutHash, closedForRecovery = false }: {
-  circleId: string; ledger: Ledger; payoutStatus?: string; payoutHash?: string | null; closedForRecovery?: boolean;
+export function ContributionPanel({ circleId, ledger, payoutStatus, payoutHash, isOrganizer = false, closedForRecovery = false }: {
+  circleId: string; ledger: Ledger; payoutStatus?: string; payoutHash?: string | null; isOrganizer?: boolean; closedForRecovery?: boolean;
 }) {
   const { round } = ledger;
   const feedback = <ContributionFeedback round={round?.number ?? null} hash={round?.own?.hash ?? null}
@@ -38,6 +39,13 @@ export function ContributionPanel({ circleId, ledger, payoutStatus, payoutHash, 
         {feedback}
         <div className="section-heading"><span className="tile-icon"><Wallet size={19} /></span><h2 id="wallet-title">Testnet wallet setup</h2></div>
         <p className="workspace-description">{setupText(ledger.setupReason)} Contributions open after verification.</p>
+        {isOrganizer && ledger.setupReason === "AWAITING_WALLET" && <div className="workspace-action">
+          <p>Share this circle ID with your pot operator so they can register a dedicated Testnet wallet.</p>
+          <p>Circle ID <code>{circleId}</code></p>
+          <Link className="site-text-link" href="/guide#testnet-pot-setup">Open Testnet pot setup instructions <ArrowUpRight size={15} /></Link>
+        </div>}
+        {isOrganizer && ledger.setupReason && ledger.setupReason !== "AWAITING_WALLET" &&
+          <p className="section-note">Ask the pot operator to review this status. Refresh after they update the wallet.</p>}
         <RefreshPaymentStatus />
       </section>
     );

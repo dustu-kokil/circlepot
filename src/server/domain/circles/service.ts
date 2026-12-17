@@ -12,6 +12,7 @@ const { circles, members, invitations, events, jobs, rounds } = schema;
 type Database = PgDatabase<PgQueryResultHKT, typeof schema>;
 type Transaction = Pick<Database, "insert" | "select">;
 type Circle = typeof circles.$inferSelect;
+type CreatedCircle = { id: string; invitation: Awaited<ReturnType<typeof createInvitation>> };
 const inviteLifetime = 7 * 24 * 60 * 60 * 1_000;
 
 function hashToken(token: string) {
@@ -68,16 +69,26 @@ export class CircleService {
     this.db = db;
   }
 
-  async create(userId: string, input: CreateCircleInput) {
+  async create(userId: string, input: CreateCircleInput): Promise<CreatedCircle>;
+  async create(userId: string, input: CreateCircleInput, requestId: string | undefined): Promise<CreatedCircle | { id: string; invitation: null }>;
+  async create(userId: string, input: CreateCircleInput, requestId?: string) {
     return this.db.transaction(async (tx) => {
-      const id = randomUUID();
+      const id = requestId ?? randomUUID();
       const now = new Date();
+      const { destination: requestedDestination, ...terms } = input;
       const destination = await requireLinkedWallet(tx, userId);
-      if (destination !== input.destination) throw new CircleFailure("WALLET_REQUIRED", "Your wallet changed. Refresh the circle form and confirm the new address.");
-      await tx.insert(circles).values({
-        id, ...input, organizerId: userId, auditSlug: randomBytes(24).toString("hex"),
+      const [created] = await tx.insert(circles).values({
+        id, ...terms, organizerId: userId, auditSlug: randomBytes(24).toString("hex"),
         status: "FORMING", mode: "TESTNET", createdAt: now,
-      });
+      }).onConflictDoNothing({ target: circles.id }).returning({ id: circles.id });
+      if (!created) {
+        const [existing] = await tx.select().from(circles).where(and(eq(circles.id, id), eq(circles.organizerId, userId)));
+        if (!existing || Object.entries(terms).some(([key, value]) => existing[key as keyof typeof terms] !== value)) {
+          throw new CircleFailure("CREATE_REQUEST_CONFLICT", "This creation request could not be reused. Check My circles before starting a new request.");
+        }
+        return { id, invitation: null };
+      }
+      if (destination !== requestedDestination) throw new CircleFailure("WALLET_REQUIRED", "Your wallet changed. Refresh the circle form and confirm the new address.");
       await tx.insert(members).values({
         id: randomUUID(), circleId: id, userId, slot: 1, destination, destinationConfirmedAt: now,
       });
@@ -85,6 +96,13 @@ export class CircleService {
       await tx.insert(events).values({ id: randomUUID(), circleId: id, actorId: userId, type: "CIRCLE_CREATED", createdAt: now });
       return { id, invitation };
     });
+  }
+
+  async membership(userId: string, circleId: string) {
+    const [access] = await this.db.select({ id: circles.id, started: sql<boolean>`${circles.startedAt} IS NOT NULL`, slot: members.slot })
+      .from(members).innerJoin(circles, eq(members.circleId, circles.id))
+      .where(and(eq(members.userId, userId), eq(members.circleId, circleId)));
+    return access ?? null;
   }
 
   async list(userId: string) {

@@ -20,6 +20,12 @@ export default function GuidePage() {
           <li key={title}><span className="guide-index">{index + 1}</span><div><h2>{title}</h2><p>{description}</p></div></li>
         ))}
       </ol>
+      <section id="testnet-pot-setup" className="site-guide-list" aria-labelledby="testnet-pot-setup-title">
+        <h2 id="testnet-pot-setup-title">Register the Testnet pot</h2>
+        <p>The organizer shares the circle ID from the wallet setup card. The operator prepares a dedicated Stellar Testnet account with test XLM for reserves and fees and an authorized test USDC trustline, then registers its public address.</p>
+        <p>From a configured CirclePot checkout, run <code>npm run testnet:attach -- CIRCLE_ID POT_PUBLIC_ADDRESS CUSTODY_REFERENCE</code>. Use a custody reference that identifies the account for your records. Add <code>--member-multisig</code> if the pot already uses the locked member signers and threshold.</p>
+        <p>Refresh the circle after registration. Once the scheduler verifies the pot, Round 1 opens. Keep private keys in the wallet used for signing.</p>
+      </section>
       <div className="site-actions site-page-actions">
         <Link className="site-button site-button-ink" href="/circles">Open workspace <ArrowUpRight size={17} /></Link>
         <Link className="site-button site-button-outline" href="/proof">View on-chain approval <ArrowRight size={17} /></Link>

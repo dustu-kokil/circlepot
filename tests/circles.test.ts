@@ -70,11 +70,18 @@ test("Postgres circle formation locks slots, destinations and one provisioning j
       await verifyWalletChallenge(db, id, key.publicKey(), signature);
       await assert.rejects(verifyWalletChallenge(db, id, key.publicKey(), signature), hasCode("WALLET_PROOF_INVALID"));
     }
-    const circle = await service.create(organizer, input);
+    const requestId = randomUUID();
+    const circle = await service.create(organizer, input, requestId);
+    assert.ok(circle.invitation);
+    const replays = await Promise.all([service.create(organizer, input, requestId), service.create(organizer, input, requestId)]);
+    assert.deepEqual(replays, [{ id: circle.id, invitation: null }, { id: circle.id, invitation: null }]);
+    await assert.rejects(service.create(organizer, { ...input, name: "Different terms" }, requestId), hasCode("CREATE_REQUEST_CONFLICT"));
+    await assert.rejects(service.create(second, input, requestId), hasCode("CREATE_REQUEST_CONFLICT"));
     const preview = await service.previewInvite(circle.id, circle.invitation.token);
     assert.equal(preview.contribution, "200000001");
     assert.equal((await service.list(organizer)).length, 1);
     assert.deepEqual(await service.list(outsider), []);
+    assert.equal(await service.membership(outsider, circle.id), null);
     await assert.rejects(service.detail(outsider, circle.id), hasCode("NOT_FOUND"));
     await assert.rejects(service.start(organizer, circle.id), hasCode("CIRCLE_NOT_READY"));
     await assert.rejects(service.issueInvite(outsider, circle.id), hasCode("NOT_FOUND"));
@@ -94,6 +101,7 @@ test("Postgres circle formation locks slots, destinations and one provisioning j
     const [firstStart, secondStart] = await Promise.all([service.start(organizer, circle.id), service.start(organizer, circle.id)]);
     assert.deepEqual(firstStart, { id: circle.id, status: "PROVISIONING" });
     assert.deepEqual(secondStart, firstStart);
+    assert.deepEqual(await service.membership(second, circle.id), { id: circle.id, started: true, slot: joinA.slot });
     const detail = await service.detail(second, circle.id);
     assert.equal(detail.isOrganizer, false);
     assert.equal(detail.members.length, 3);

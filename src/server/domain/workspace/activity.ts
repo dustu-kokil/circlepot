@@ -56,6 +56,12 @@ export async function workspaceActivity(db: RuntimeDatabase, userId: string, fil
       from my_circles c join circlepot.rounds r on r.circle_id = c.id
       join circlepot.payout_intents p on p.round_id = r.id and p.status = 'SETTLED'
       join circlepot.payout_revisions rev on rev.intent_id = p.id and rev.revision_number = p.active_revision
+      union all
+      select refund.id, refund.settled_at, c.id, c.name, 'Refund', 'Confirmed',
+        payment.amount_stroops::text, refund.transaction_hash
+      from my_circles c join circlepot.wallets w on w.circle_id = c.id
+      join circlepot.stellar_refunds refund on refund.wallet_id = w.id and refund.status = 'SETTLED'
+      join circlepot.ledger_payments payment on payment.id = refund.payment_id and payment.wallet_id = w.id
     )
     select * from timeline where true
       ${filters.circle ? sql`and circle_id = ${filters.circle}` : sql.empty()}

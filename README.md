@@ -48,7 +48,7 @@ CirclePot uses an authenticated Supabase workspace and Stellar Testnet for multi
 
 1. **Form and lock the circle.** An organizer signs in, sets the contribution, cadence, grace period, and approval threshold, and invites 1–11 others. The organizer is paid first, followed by members in join order. Starting freezes the terms and wallet addresses and queues wallet verification.
 2. **Attach and verify the pot wallet.** An operator attaches a dedicated Stellar Testnet account and custody reference (`npm run testnet:attach`). Before opening round 1, CirclePot checks Horizon for the Testnet network passphrase, sufficient XLM reserve and fee headroom, and an authorized Circle test USDC trustline with capacity for the full pot.
-3. **Collect and reconcile Testnet contributions.** Each member signs an exact contribution with Freighter. A worker polls Horizon using saved ledger checkpoints. It credits the member’s slot after matching the sender, asset, issuer, destination, amount, round window, and memo.
+3. **Collect and reconcile Testnet contributions.** Each member can sign an exact contribution with Varial. A worker polls Horizon using saved ledger checkpoints. It credits the member’s slot after matching the sender, asset, issuer, destination, amount, round window, and memo.
 4. **Approve and send the payout.** After every slot is funded, members vote on the payout. The operator or the configured member quorum signs the approved envelope, depending on custody mode. A confirmed receipt opens the next round or completes the circle. Rerun payout preparation to recover a confirmed receipt after interruption.
 5. **Share public proof without exposing private records.** Any visitor can open `/audit/testnet/[slug]` (or `/audit/[id]` for a demo session) to inspect confirmed transaction references and round milestones, `/proof` to inspect live Soroban contract state, and `/status` (`/proof?tab=status`) to check Stellar, scheduler, custody, and settlement readiness.
 
@@ -73,18 +73,21 @@ CirclePot uses an authenticated Supabase workspace and Stellar Testnet for multi
 
 ![CirclePot landing page with the rotating savings circle illustration and workspace entry point](assets/screenshots/circlepot-landing.png)
 
-<details>
-<summary>See the Testnet proof and mobile sign-in</summary>
+**Workspace activity**
+
+![CirclePot Activity showing Testnet contributions, approvals, payout receipts, and CSV export](assets/screenshots/circlepot-activity.png)
+
+**Mobile sign-in**
+
+<img src="assets/screenshots/circlepot-mobile-sign-in.png" alt="CirclePot mobile sign-in with Varial, Albedo, and GitHub options" width="280">
 
 **On-chain approval proof**
 
 ![CirclePot contract proof showing two approvals, the transaction trail, and contract details](assets/screenshots/circlepot-contract-proof.png)
 
-**Mobile sign-in**
+**Testnet system status**
 
-<img src="assets/screenshots/circlepot-mobile-sign-in.png" alt="CirclePot mobile sign-in with GitHub sign-in and animation tabs" width="280">
-
-</details>
+![CirclePot system status with hourly Stellar Horizon and scheduler checks](assets/screenshots/circlepot-system-status.png)
 
 ## Verify the Soroban contract
 
@@ -169,7 +172,7 @@ flowchart TD
     Sign --> Result["CirclePot verifies the payout and records its Testnet receipt"]
 ```
 
-The app walkthrough is available at `/guide`. The Testnet proof at `/proof` shows the separate wallet-signed demonstration. [Product requirements](docs/product.md) · [Verification and demo](docs/verification-and-demo.md)
+The app walkthrough is available at `/guide`. The Testnet proof at `/proof` shows the separate wallet-signed demonstration. [Product requirements](docs/product.md) · [Verification and demo](docs/verification-and-demo.md) · [Hosted Testnet QA report](docs/hosted-testnet-qa.md)
 
 ## Project file architecture
 

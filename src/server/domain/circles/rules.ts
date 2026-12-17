@@ -40,6 +40,7 @@ export const createCircleSchema = newCircle.superRefine((data, context) => {
     context.addIssue({ code: "custom", path: ["contribution"], message: "The full pot exceeds Stellar’s supported amount." });
   }
 });
+export const createCircleCommandSchema = createCircleSchema.safeExtend({ requestId: z.uuidv4().optional() });
 
 export const joinCircleSchema = z.strictObject({ token: inviteTokenSchema, destination: newCircle.shape.destination });
 export const emptyCommandSchema = z.strictObject({});
@@ -51,6 +52,7 @@ export type CircleFailureCode =
   | "NOT_FOUND" | "INVITE_UNAVAILABLE" | "CIRCLE_FULL" | "CIRCLE_LOCKED" | "CIRCLE_NOT_READY"
   | "WALLET_REQUIRED" | "WALLET_IN_USE" | "WALLET_PROOF_INVALID"
   | "PAYMENT_UNAVAILABLE" | "PAYMENT_REJECTED"
+  | "CREATE_REQUEST_CONFLICT"
   | "PAYOUT_STALE" | "PAYOUT_CLOSED" | "PAYOUT_VOTE_CONFLICT";
 
 export class CircleFailure extends Error {

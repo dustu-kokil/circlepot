@@ -77,7 +77,8 @@ export default async function CirclePage({ params }: { params: Promise<{ id: str
           {circle.isOrganizer && circle.status === "FORMING" && <CircleOrganizerActions circleId={id} isFull={isFull} />}
         </section>
         {["PROVISIONING", "ACTIVE", "COMPLETED", "CANCELLED"].includes(circle.status) && <ContributionPanel key={id} circleId={id} ledger={circle.ledger}
-          payoutStatus={circle.payout?.status} payoutHash={circle.payout?.transactionHash} closedForRecovery={circle.status === "CANCELLED"} />}
+          payoutStatus={circle.payout?.status} payoutHash={circle.payout?.transactionHash} isOrganizer={circle.isOrganizer}
+          closedForRecovery={circle.status === "CANCELLED"} />}
         {circle.status === "CANCELLED" && <section className="card">
           <h2>Circle closed for recovery</h2>
           <p>Contributions have ended. The pot operator can review payments and return eligible Testnet funds to the original sending wallets.</p>
