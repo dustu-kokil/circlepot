@@ -6,6 +6,7 @@ import type { CircleDatabase } from "../../db/runtime.ts";
 import { circles, events, members, payoutIntents, payoutRevisions, rounds, wallets } from "../../db/schema.ts";
 import { HorizonTestnet, isStellarAccount } from "../../integrations/stellar/horizon.ts";
 import { openRound } from "../contributions/ledger.ts";
+import { lockPot, requireNoPreparedRefund } from "./pot-lock.ts";
 
 const payoutLifetimeSeconds = 300;
 
@@ -45,7 +46,7 @@ export async function prepareStellarPayout(db: CircleDatabase, horizon: HorizonT
     const hash = Buffer.from(previous.hash()).toString("hex");
     const receipt = await horizon.transaction(hash);
     if (receipt?.successful) {
-      await settlePayout(db, intentId, hash, receipt.created_at);
+      await settlePayout(db, intentId, wallet.id, hash, receipt.created_at);
       return { state: "SETTLED" as const, hash };
     }
     if (head.closedAt <= intent.paymentExpiresAt) {
@@ -69,6 +70,8 @@ export async function prepareStellarPayout(db: CircleDatabase, horizon: HorizonT
     throw new Error("The recipient wallet needs an authorized trustline with enough capacity for this payout.");
   }
   return db.transaction(async (tx) => {
+    await lockPot(tx, wallet.id);
+    await requireNoPreparedRefund(tx, wallet.id);
     const latest = await approvedPayout(tx, intentId, true);
     if (latest.intent.transactionHash || latest.round.status !== "FUNDED") throw new Error("This round no longer awaits settlement.");
     if (latest.intent.activeRevision !== intent.activeRevision || latest.revision.destination !== revision.destination ||
@@ -94,13 +97,17 @@ export async function prepareStellarPayout(db: CircleDatabase, horizon: HorizonT
   });
 }
 
-async function requireMemberQuorum(db: CircleDatabase, horizon: HorizonTestnet, wallet: typeof wallets.$inferSelect, circle: typeof circles.$inferSelect) {
+export async function requireMemberQuorum(db: CircleDatabase, horizon: HorizonTestnet, wallet: typeof wallets.$inferSelect, circle: typeof circles.$inferSelect) {
   if (wallet.custodyMode !== "MEMBER_MULTISIG") return;
-  const joined = await db.select({ address: members.destination }).from(members).where(eq(members.circleId, circle.id));
-  if (joined.length !== circle.memberCount ||
-      !await horizon.hasMemberQuorum(wallet.address, joined.map((member) => member.address), circle.approvalThreshold)) {
-    throw new Error("The pot's Testnet signers or thresholds do not match the locked circle. Reconcile custody before preparing a payout.");
+  if (!await memberQuorumMatches(db, horizon, wallet, circle)) {
+    throw new Error("The pot's Testnet signers or thresholds do not match the locked circle. Reconcile custody before preparing a transaction.");
   }
+}
+
+export async function memberQuorumMatches(db: CircleDatabase, horizon: HorizonTestnet, wallet: typeof wallets.$inferSelect, circle: typeof circles.$inferSelect) {
+  const joined = await db.select({ address: members.destination }).from(members).where(eq(members.circleId, circle.id));
+  return joined.length === circle.memberCount &&
+    await horizon.hasMemberQuorum(wallet.address, joined.map((member) => member.address), circle.approvalThreshold);
 }
 
 function requireFundedEnvelope(intent: typeof payoutIntents.$inferSelect, round: typeof rounds.$inferSelect, hash: string) {
@@ -116,11 +123,12 @@ export async function recordStellarPayout(db: CircleDatabase, horizon: HorizonTe
   await horizon.head();
   const receipt = await horizon.transaction(hash);
   if (!receipt?.successful) throw new Error("Stellar has not confirmed this payout.");
-  return settlePayout(db, intentId, hash, receipt.created_at);
+  return settlePayout(db, intentId, snapshot.wallet.id, hash, receipt.created_at);
 }
 
-async function settlePayout(db: CircleDatabase, intentId: string, hash: string, confirmedAt?: Date) {
+async function settlePayout(db: CircleDatabase, intentId: string, walletId: string, hash: string, confirmedAt?: Date) {
   return db.transaction(async (tx) => {
+    await lockPot(tx, walletId);
     const { intent, round, wallet, circle } = await approvedPayout(tx, intentId, true);
     if (intent.transactionHash === hash) return { hash };
     requireFundedEnvelope(intent, round, hash);

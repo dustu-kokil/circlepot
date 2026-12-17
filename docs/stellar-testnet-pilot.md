@@ -34,9 +34,9 @@ CirclePot compares the on-chain hash to the approved envelope before recording t
 ### Exceptions and audit sharing
 
 - After a missed contribution, the organizer can reopen the held round once for 24 hours. Earlier confirmed contributions stay credited. Transfers posted between the original cutoff and reopening go to review.
-- After a declined payout, the organizer can open one new vote on the same terms. Prior votes stay in the activity record. A second decline, another missed deadline, an unmatched transfer, or a lost signer key requires operator review. Automated refunds and signer recovery are outside the pilot.
+- After a declined payout, the organizer can open one new vote on the same terms. Prior votes stay in the activity record. Use the [recovery runbook](stellar-testnet-recovery.md) for unmatched transfers, missed contributions, or signer loss. Refunds use the pot’s existing signing policy and settle only after Stellar confirms the exact transaction.
 - New circles start with audit sharing off. Enabling sharing creates a link that can be listed in Explore. Turning sharing off revokes the link. Existing listed audits keep their links during the migration. Previously unlisted audit URLs are retired. Public Stellar transactions stay visible on the ledger.
-- Before inviting testers, apply migration `0010_pilot_safety`, verify the deployed auth and scheduler, confirm the selected issuer and each wallet’s trustline, and rehearse an entire round on that deployment with the intended custody mode. Use Testnet funds only.
+- Before inviting testers, apply migrations through `0011_stellar_recovery`, verify the deployed auth and scheduler, confirm the selected issuer and each wallet’s trustline, and rehearse an entire round on that deployment with the intended custody mode. Use Testnet funds only.
 
 ## Live verification
 

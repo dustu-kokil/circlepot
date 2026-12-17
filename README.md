@@ -32,7 +32,7 @@ CirclePot gives a group one workspace to set terms, invite members, verify Stell
 
 **Current scope.** CirclePot supports supervised Testnet payouts and an opt-in member multisig mode for new pots. Members in multisig circles sign the exact payout transaction with their own wallets. The separate Soroban demonstration verifies wallet-signed votes. [Testnet pilot runbook](docs/stellar-testnet-pilot.md)
 
-To test all three member roles yourself, follow the [solo Testnet checklist](docs/solo-testnet-checklist.md).
+To test all three member roles yourself, follow the [solo Testnet checklist](docs/solo-testnet-checklist.md). The [recovery runbook](docs/stellar-testnet-recovery.md) covers closing an interrupted circle and signing or recording an eligible refund.
 
 ## What sets CirclePot apart
 

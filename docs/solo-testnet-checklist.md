@@ -2,6 +2,8 @@
 
 Use [CirclePot](https://circlepot-save.vercel.app/) and play all three members yourself. A full pass settles three payouts, gives each member one turn, and leaves a receipt for every round. Use disposable Stellar **Testnet** wallets and test tokens throughout.
 
+The recovery steps in section 6 require the updated app build and database migration 0011. Until the hosted URL serves that build, use the [local workspace setup](../README.md#run-locally) and open the same routes on `http://127.0.0.1:3000`. Set `APP_BASE_URL` to that local origin and use a dedicated Testnet circle for the rehearsal.
+
 ## 1. Set up three members and a separate pot
 
 | Browser profile | Role | Wallet | Payout turn |
@@ -67,5 +69,11 @@ Use [CirclePot](https://circlepot-save.vercel.app/) and play all three members y
 | Leave a weekly round underfunded through its deadline and grace period | The round goes on hold. A payment that closed on Stellar before the cutoff still counts if it appears later. The organizer can reopen the round once for 24 hours. Allow the full deadline on the hosted site. |
 | Send a small wrong-amount transfer in a separate disposable round | The organizer sees an exception and the slot stays unpaid. A correctly matched transfer can still fill the slot. Keep the extra transfer’s hash for operator review. |
 | Try a fresh member-multisig pot | Follow the [multisig setup](stellar-testnet-pilot.md#member-multisig) for a fresh account. Confirm Stellar rejects a payout with one signature and accepts the same payment with two. |
+
+## 6. Test refunds and closure in a separate circle
+
+1. Send a small wrong-amount test USDC transfer without filling a slot. Find its payment ID and follow the [recovery runbook](stellar-testnet-recovery.md) to prepare and record a refund. Verify the amount and destination on Stellar. Rerun `prepare` with the same ID and confirm it returns the original receipt.
+2. In a disposable circle with one paid slot, use a missed-payment hold to test closure, or close with `CUSTODY_LOSS` while simulating an unavailable signer. Keep all real test keys during the rehearsal. Verify CirclePot stops offering contribution and payout actions. Sign an eligible refund with the remaining required keys, record it, and check the receipt in the circle.
+3. On a separate multisig refund, submit the same transaction with too few signatures. Stellar should reject it. Keep the request pending until the needed signatures arrive or its unspent transaction window can be verified and released.
 
 For each issue, record the step, browser profile, round number, message, and any public Testnet transaction hash. Leave private keys, invite links, and database credentials out of the report.

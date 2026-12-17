@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import type { CircleDatabase, CircleTransaction } from "../../db/runtime.ts";
-import { circles, contributions, events, jobs, ledgerPayments, members, roundMembers, rounds, wallets, type PaymentOutcome } from "../../db/schema.ts";
+import { circles, contributions, events, jobs, ledgerPayments, members, roundMembers, rounds, stellarRefunds, wallets, type PaymentOutcome } from "../../db/schema.ts";
 import {
   isStellarAccount, type IncomingStellarPayment, type StellarHead, type StellarPage, type WalletInspection,
 } from "../../integrations/stellar/horizon.ts";
@@ -125,6 +125,8 @@ export async function reconcilePage(
   const [wallet] = await tx.select().from(wallets)
     .where(and(eq(wallets.id, walletId), eq(wallets.circleId, circleId))).for("update");
   if (!wallet || wallet.cursor !== fromCursor || (wallet.checkedLedger !== null && head.ledger < wallet.checkedLedger)) return;
+  const [circle] = await tx.select({ status: circles.status }).from(circles).where(eq(circles.id, circleId));
+  if (circle?.status !== "ACTIVE") return;
   const [round] = await tx.select().from(rounds)
     .where(and(eq(rounds.circleId, circleId), ne(rounds.status, "PAID"))).for("update");
   if (!round) return;
@@ -191,7 +193,7 @@ export async function contributionView(db: CircleDatabase, circleId: string, use
   }
   const [round] = await db.select().from(rounds).where(eq(rounds.circleId, circleId)).orderBy(desc(rounds.number)).limit(1);
   if (!round) return { setupReason: null, round: null };
-  const [claims, exceptions, poll] = await Promise.all([
+  const [claims, exceptions, poll, refunds] = await Promise.all([
     db.select({
       memo: roundMembers.memo, expectedAmount: roundMembers.expectedAmount, userId: members.userId, source: members.destination,
       slot: members.slot, confirmedHash: ledgerPayments.hash,
@@ -205,6 +207,10 @@ export async function contributionView(db: CircleDatabase, circleId: string, use
     }).from(ledgerPayments).where(and(eq(ledgerPayments.walletId, wallet.id), ne(ledgerPayments.outcome, "MATCHED")))
       .orderBy(desc(ledgerPayments.ledgerClosedAt), desc(ledgerPayments.id)).limit(15) : [],
     db.select({ reason: jobs.lastError }).from(jobs).where(eq(jobs.businessKey, `poll-contributions:${circleId}`)),
+    db.select({ hash: stellarRefunds.transactionHash, amount: ledgerPayments.amount, at: stellarRefunds.settledAt })
+      .from(stellarRefunds).innerJoin(ledgerPayments, eq(ledgerPayments.id, stellarRefunds.paymentId))
+      .where(and(eq(stellarRefunds.walletId, wallet.id), eq(stellarRefunds.status, "SETTLED")))
+      .orderBy(desc(stellarRefunds.settledAt), desc(stellarRefunds.id)).limit(20),
   ]);
   const ownSlot = claims.find((claim) => claim.userId === userId);
   return {
@@ -217,6 +223,7 @@ export async function contributionView(db: CircleDatabase, circleId: string, use
         address: ownSlot.source === demoDestination ? null : ownSlot.source } : null,
       contributions: claims.map(({ slot, confirmedHash }) => ({ slot, confirmedHash })),
       exceptions: exceptions.map(({ amount, closedAt, ...entry }) => ({ ...entry, amount: amount.toString(), closedAt: closedAt.toISOString() })),
+      refunds: refunds.map(({ hash, amount, at }) => ({ hash, amount: amount.toString(), at: at?.toISOString() })),
     },
   };
 }

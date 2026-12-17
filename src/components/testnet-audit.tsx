@@ -17,6 +17,8 @@ const milestoneText = {
   PAYOUT_APPROVED: "Payout approved",
   PAYOUT_DECLINED: "Payout declined",
   PAYOUT_BLOCKED: "Payout held for sandbox settlement",
+  CIRCLE_CANCELLED: "Circle closed for recovery",
+  REFUND_SETTLED: "Refund verified on Stellar Testnet",
 };
 
 export async function TestnetAudit({ params, searchParams, listedPath }: {

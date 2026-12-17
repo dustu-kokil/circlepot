@@ -6,6 +6,7 @@ import { circles, contributions, events, ledgerPayments, members, payoutIntents,
 const pageSize = 20;
 const publicMilestones = [
   "WALLET_READY", "ROUND_LATE", "ROUND_HELD", "ROUND_REOPENED", "ROUND_FUNDED", "PAYOUT_PROPOSED", "PAYOUT_APPROVED", "PAYOUT_DECLINED", "PAYOUT_BLOCKED",
+  "CIRCLE_CANCELLED", "REFUND_SETTLED",
 ] as const;
 
 const cursorFields = z.tuple([z.iso.datetime({ precision: 3 }), z.uuid()]);

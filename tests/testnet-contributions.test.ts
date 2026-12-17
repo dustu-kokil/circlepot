@@ -17,6 +17,7 @@ import { isWaitingForMyVote, workspaceApprovals } from "../src/server/domain/wor
 import { runTestnetTick } from "../src/server/domain/contributions/runner.ts";
 import { preparePayment, submitPayment } from "../src/server/domain/contributions/payment.ts";
 import { prepareStellarPayout, recordStellarPayout } from "../src/server/domain/payouts/stellar.ts";
+import { closeCircleForRecovery } from "../src/server/domain/payouts/recovery.ts";
 import { reopenPayoutVote } from "../src/server/domain/payouts/rehearsal.ts";
 import {
   circleTestnetIssuer, HorizonTestnet, type IncomingStellarPayment, type StellarHead, type StellarPage, type WalletInspection,
@@ -334,11 +335,22 @@ test("verifies contributions and settles an approved round only after an exact S
     activeSigners = [...activeSigners, { key: address, type: "ed25519_public_key", weight: 1 }];
     await assert.rejects(preparePayout(), /signers or thresholds/);
     activeSigners.pop();
+    const refundId = randomUUID();
+    const unmatched = payments.find(({ outcome }) => outcome === "UNKNOWN_MEMO");
+    assert.ok(unmatched);
+    await db.insert(schema.stellarRefunds).values({
+      id: refundId, paymentId: unmatched.id, walletId: wallet.id, status: "PREPARED", transactionHash: "c".repeat(64),
+      paymentXdr: envelope.toXdr(), createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000),
+    });
+    await assert.rejects(preparePayout(), /prepared refund/);
+    await db.update(schema.stellarRefunds).set({ status: "RELEASED" }).where(eq(schema.stellarRefunds.id, refundId));
     const payout = await checkDatabaseDuringHorizon(`/accounts/${wallet.address}`, preparePayout, preparePayout);
     assert.deepEqual(await prepareStellarPayout(db, horizon, proposal.id), payout);
+    await assert.rejects(closeCircleForRecovery(db, horizon, circle.id, "CUSTODY_LOSS"), /earlier transaction window/);
     await assert.rejects(recordStellarPayout(db, horizon, proposal.id, hash), /does not match/);
     await assert.rejects(recordStellarPayout(db, horizon, proposal.id, payout.hash), /has not confirmed/);
     receipts.set(payout.hash, { hash: payout.hash, successful: true, memo_type: "text" });
+    await assert.rejects(closeCircleForRecovery(db, horizon, circle.id, "CUSTODY_LOSS"), /Record the confirmed transaction/);
     potBalance = "0";
     const recordPayout = () => recordStellarPayout(db, horizon, proposal.id, payout.hash);
     assert.deepEqual(await checkDatabaseDuringHorizon(`/transactions/${payout.hash}`, preparePayout, preparePayout),
